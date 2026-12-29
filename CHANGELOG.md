@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.0.1 – Anleitung und Darstellung
+- Neuer eigenständiger Tab **Anleitung** vor Diagnose, direkt in der Integration und ohne Datenbankverbindung lesbar.
+- Vollständige GitHub-Schritt-für-Schritt-Anleitung für Einrichtung, Planung, Rezepte, Einkauf, Vorräte, Anwesenheit, HA-Entitäten, Diagnose und Backup.
+- Passende, optimierte HACS/HA-Brand-Assets: Kalender-Teller-Icon in 256/512 px und Wortmarke für helle und dunkle Oberflächen.
+- Echte UI-Vorschaubilder mit fiktiven Daten; automatisch aus dem Dashboard gerendert.
+- Bestehende Datenbank, YAML-Migration und Funktionen bleiben unverändert.
+
 ## 1.0.0 – erster Stable-Release
 - Nativer grafischer Home-Assistant-Config-Flow inkl. Haushaltsnamen, 1–20 Personen und optionaler Demo.
 - Automatische YAML-Übernahme; keine manuelle Änderung der configuration.yaml nötig.

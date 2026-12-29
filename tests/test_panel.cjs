@@ -133,6 +133,14 @@ const hass={callWS:async q=>{
   assert.equal(fakeData.days[0].attendance.dinner.b,false);
   assert.match(panel.shadowRoot.innerHTML,/Tages&shy;anwesenheit/);
   assert.match(panel.shadowRoot.innerHTML,/thead th\{border-bottom:4px solid/);
+  assert.match(panel.shadowRoot.innerHTML,/data-key="help".*Anleitung.*data-key="diagnostics"/s);
+  const beforeHelp=requests.length;
+  await click('tab',{key:'help'});
+  assert.match(panel.shadowRoot.innerHTML,/So funktioniert die Essensplanung/);
+  assert.match(panel.shadowRoot.innerHTML,/Dienstplan importieren/);
+  assert.match(panel.shadowRoot.innerHTML,/Diagnose, Datenschutz und Sicherung/);
+  assert.equal(requests.length,beforeHelp);
+  await click('tab',{key:'week'});
   await click('tab',{key:'recipes'});
   assert.match(panel.shadowRoot.innerHTML,/JSON importieren/);
   assert.match(panel.shadowRoot.innerHTML,/JSON exportieren/);

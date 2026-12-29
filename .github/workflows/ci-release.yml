@@ -43,9 +43,14 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          persist-credentials: false
-      - name: Publish stable release
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Determine release version
+        id: version
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
@@ -53,18 +58,49 @@ jobs:
         run: |
           set -euo pipefail
           version="$(python -c 'import json; print(json.load(open("custom_components/essensplanung/manifest.json"))["version"])')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           tag="v$version"
-          # First stable release automatically, subsequent releases via workflow_dispatch.
-          if [ "$EVENT" != "workflow_dispatch" ] && [ "$version" != "1.0.0" ]; then
-            echo "For later versions use Run workflow."; exit 0
+          # The requested 1.0.1 patch is automatic, later releases manual.
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$version" != "1.0.1" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "$tag is already published; no overwrite."; exit 0
+            echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if git ls-remote --tags origin "refs/tags/$tag" | grep -q .; then
             echo "Tag already exists without a release. Review it manually."; exit 1
           fi
-          zip -qr "Essensplanung_Home_Assistant_${tag}.zip" custom_components README.md LICENSE CHANGELOG.md RELEASE_NOTES.md
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: Render real dashboard preview
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          python -m pip install playwright==1.51.0
+          npm install --no-save --no-package-lock @mdi/js@7.4.47
+          if ! command -v google-chrome && ! command -v google-chrome-stable; then
+            python -m playwright install --with-deps chromium
+          fi
+          python scripts/generate_preview.py
+      - name: Commit generated screenshots
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/preview/*.png
+          if ! git diff --cached --quiet; then
+            git commit -m "docs: render dashboard previews with fictional data"
+            git push origin HEAD:main
+          fi
+      - name: Publish stable release
+        if: steps.version.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          zip -qr "Essensplanung_Home_Assistant_${tag}.zip" custom_components README.md LICENSE CHANGELOG.md RELEASE_NOTES.md docs Anwesenheitsimport-Startanweisung.md Rezeptimport-Startanweisung.md *-vorlage.json
           gh release create "$tag" "Essensplanung_Home_Assistant_${tag}.zip" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Essensplanung $version – Stable" \
+            --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "Essensplanung $VERSION – Stable" \
             --notes-file RELEASE_NOTES.md --latest

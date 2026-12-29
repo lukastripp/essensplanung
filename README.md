@@ -1,5 +1,10 @@
 # Essensplanung für Home Assistant
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lukastripp/essensplanung/main/custom_components/essensplanung/brand/dark_logo.png">
+  <img alt="Essensplanung" src="https://raw.githubusercontent.com/lukastripp/essensplanung/main/custom_components/essensplanung/brand/logo.png" width="420">
+</picture>
+
 [![Release](https://img.shields.io/github/v/release/lukastripp/essensplanung)](https://github.com/lukastripp/essensplanung/releases)
 [![MIT](https://img.shields.io/github/license/lukastripp/essensplanung)](LICENSE)
 
@@ -7,8 +12,15 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
-**Version 1.0.0** ist der erste Stable-Release-Stand. Enthalten sind sämtliche
-Funktionen der bisherigen 0.x-Versionen und der neue native Einrichtungsdialog.
+**Version 1.0.1** ergänzt den integrierten Menüpunkt **Anleitung** (direkt vor Diagnose), neue Markenbilder und echte Dashboard-Vorschaubilder. Die erste stabile Version 1.0.0 und alle bisherigen Funktionen bleiben erhalten.
+
+📖 **[Vollständige Schritt-für-Schritt-Anleitung](docs/HOWTO.md)** – auch direkt im Dashboard verfügbar.
+
+![Wochenplan – fiktive Beispieldaten](https://raw.githubusercontent.com/lukastripp/essensplanung/main/docs/preview/wochenplan.png)
+
+*Original-Frontend mit neutraler Demo-Datenbank gerendert, keine persönlichen Planungsdaten.*
+
+[Rezeptbuch](docs/preview/rezepte.png) · [Einkaufsliste](docs/preview/einkaufsliste.png) · [Integrierte Anleitung](docs/preview/anleitung.png)
 
 - Wochenplan für 1–20 Personen, Anwesenheit, Mitnehmen, Reste und Vorbereitung.
 - Rezeptbuch mit JSON-/URL-Import, Fotos, Saisonregeln und Kochmodus.
