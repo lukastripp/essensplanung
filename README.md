@@ -12,7 +12,7 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
-**Version 1.0.1** ergänzt den integrierten Menüpunkt **Anleitung** (direkt vor Diagnose), neue Markenbilder und echte Dashboard-Vorschaubilder. Die erste stabile Version 1.0.0 und alle bisherigen Funktionen bleiben erhalten.
+**Version 1.1.0** plant maximal eine aufwendige Kochmahlzeit pro Tag, berücksichtigt To-go-Mahlzeiten bei Abwesenheit und unterscheidet Alltags- und Wochenendfrühstück. Back- und Vorbereitungsrezepte werden separat geplant. Bestehende Daten und alle bisherigen Funktionen bleiben erhalten.
 
 📖 **[Vollständige Schritt-für-Schritt-Anleitung](docs/HOWTO.md)** – auch direkt im Dashboard verfügbar.
 
@@ -23,7 +23,7 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 [Rezeptbuch](docs/preview/rezepte.png) · [Einkaufsliste](docs/preview/einkaufsliste.png) · [Integrierte Anleitung](docs/preview/anleitung.png)
 
 - Wochenplan für 1–20 Personen, Anwesenheit, Mitnehmen, Reste und Vorbereitung.
-- Rezeptbuch mit JSON-/URL-Import, Fotos, Saisonregeln und Kochmodus.
+- Rezeptbuch mit JSON-/URL-Import, Fotos, Saisonregeln, Mahlzeitenarten und Kochmodus.
 - Zusammengefasste Einkaufsliste, Vorräte, Einkaufsorte und manuelle Produkte.
 - Handy-Erinnerungen, Küchentimer, Wochenvorlagen, Wiederholungen und SQLite-Diagnose.
 - Native Home-Assistant-Sensoren, Kalender und To-do-Liste.
@@ -219,7 +219,11 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 - Die Einzel- und Ganztags-Schalter im Wochenplan bleiben unverändert nutzbar.
 
 ### Rezepte
-- Kategorien: Frühstück, Mittagessen, Abendessen. Ein Rezept kann mehrere haben.
+- Kategorien: Frühstück, Mittagessen, Abendessen. Ein Rezept kann mehrere haben; Mittag und Abend sind beim automatischen Planen austauschbar, damit die Kochzeit zur Anwesenheit passt.
+- **Mahlzeitenart:** Automatik, warme Kochmahlzeit, schnell zu Hause, To-go/Snack oder Vorbereitung/Backen. Unbekannte Hauptgerichte gelten sicherheitshalber als Kochmahlzeit. Typische Brot-, Brötchen- und Teigrezepte werden als Vorbereitung erkannt; Brotzeit, belegte Schnitten, Wraps und Shakes als mitnehmbar. Die automatische Erkennung ist eine Namens-/Zeit-Heuristik, keine KI; bitte im Editor kontrollieren und bei Bedarf überschreiben.
+- **Frühstücksregel:** Automatik, Alltagsfrühstück (Wiederholung erlaubt), nur Wochenende oder nur Montag–Freitag. Müsli, Bircher, Joghurt und ähnliche Routinen sind Alltagsfrühstücke; aufwendige Frühstücke und z. B. Rührei/Brunch werden fürs Wochenende vorgeschlagen.
+- Backrezepte in einer Tagesnotiz verknüpfen, z. B. „Brot backen“. Für das Essen selbst ein separates Rezept wie „Brotzeit – belegte Schnitten“ anlegen. Den Einkaufs-Haken beim Backrezept verwenden und fertiges Brot gegebenenfalls als vorhanden markieren. Es gibt keine automatische Bestandsbuchung für selbstgebackenes Brot.
+- JSON-Import und -Export übernehmen die optionalen Werte in `details.meal_type` (auto/cook/quick/to_go/prep) und `details.breakfast_rule` (auto/everyday/weekend/weekday). Vorhandene Rezepte ohne diese Felder bekommen automatisch abgeleitete Vorschläge; die Datenbankstruktur bleibt unverändert.
 - Zutatenmengen beziehen sich auf die beim Grundrezept angegebene Anzahl Portionen.
   Mengen für die ausgewählte Portionenzahl werden beim Öffnen neu berechnet.
 - Energie als **kcal je Portion** hinterlegen; sie wird auch auf der Wochenplan angezeigt.
@@ -315,13 +319,15 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 
 ### Würfeln
 - Modus „Nur freie Felder füllen“ erhält alle bestehenden Gerichte und Notizen.
-- Modus „Einfache, nicht fixierte Mahlzeiten neu würfeln“ ersetzt normale Einzelrezepte,
-  sofern ein passender Rezeptbestand vorhanden ist. Notizen und Portionsüberschreibungen
-  bleiben erhalten. Platzhalter, Mahlzeiten mit Titel und mehrere Rezepte bleiben unverändert. Vorhandene Gerichte bei Mahlzeiten ganz außer Haus bleiben als
+- Modus „Einfache, nicht fixierte Mahlzeiten neu würfeln“ ersetzt normale Einzelrezepte.
+  Findet sich kein geeignetes Rezept, kann ein unpassend belegtes, nicht geschütztes Feld geleert werden; Notizen und Portionsüberschreibungen bleiben erhalten. Platzhalter, Mahlzeiten mit Titel und mehrere Rezepte bleiben unverändert. Vorhandene Gerichte bei Mahlzeiten ganz außer Haus bleiben als
   ausgegraute Einträge erhalten, werden nicht gewürfelt.
 - Das einzelne Würfelsymbol im Mahlzeiteneditor würfelt nur diese eine Zelle.
-- Nur Rezepte der jeweiligen Kategorie, keine archivierten Rezepte, keine Mahlzeiten
-  ohne geplanten Essensbedarf. Fixierungen bleiben unverändert.
+- Frühstück bleibt eine eigene Kategorie. Montag–Freitag werden nur Alltags-/Werktagsfrühstücke gewählt, am Wochenende haben Wochenendfrühstücke Vorrang (sonst Alltag). Der lange Wiederholungsabstand gilt nicht für Alltagsfrühstücke.
+- **Maximal eine neue Kochmahlzeit pro Tag in Mittag/Abend**: bevorzugt in dem Zeitfenster mit den meisten zu Hause anwesenden Personen, bei Gleichstand abends. Die andere Mahlzeit ist schnell oder To-go. Bei Abwesenheit ist für die schnelle Hauptmahlzeit ein mitnehmbares Rezept erforderlich; sind Essens-Teilnehmer unterwegs, wird für diesen Zeitpunkt keine neue Kochmahlzeit gewählt.
+- Die Anwesenheits-Schalter bleiben bei Frühstück, Mittag und Abend. Für Essensbedarf unterwegs im Zahnrad pro Person die gewünschten Mitnehm-Portionen einstellen (z. B. Mittagessen). Ohne geplanten Essensbedarf bleibt das Zeitfenster unverändert; eine Abwesenheit allein wird nicht als Essensbestellung interpretiert.
+- Vorbereitungsrezepte, archivierte Rezepte sowie nicht passende Saison-/Zeitregeln sind von der automatischen Auswahl ausgeschlossen. Vorhandene fixierte, benannte, zusammengesetzte oder verknüpfte Mahlzeiten und Platzhalter werden nicht überschrieben; bereits fest eingeplante Kochmahlzeiten zählen mit. Sind zwei geschützt/bleiben beim Nur-Füllen erhalten, zeigt der Plan einen Hinweis statt sie zu löschen.
+- Fehlt ein schnelles oder mitnehmbares Rezept, bleibt die entsprechende Zelle frei. Die Kochregel wird nicht gelockert. Die Mahlzeitenart ist als Kennzeichnung in Kacheln und Rezeptbuch sichtbar.
 - Planungsprofile: Ausgewogen, Arbeitswoche (werktags schnellere Rezepte,
   am Wochenende aufwendigere), Schnelle Küche, Urlaub und Vorräte aufbrauchen.
   Favoriten, persönliche Durchschnittsbewertung, erfasste Zeiten, Saison,
@@ -329,10 +335,9 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
   Anwesenheit bzw. Teilnahme beeinflusst den Portionsbedarf; Arbeitszeiten sind
   nicht minutengenau aus dem Dienstplan abgeleitet. Unbekannte Zeiten sind neutral;
   die Profile sind Präferenzen, keine Optimierungsgarantie.
-- Optional geplante freie Reste vom Vortag einsetzen, wenn Kategorie/Saison passen
-  und die geplante Kochmenge reicht. Nur bereits explizit geplante Kochmengen;
+- Optional geplante freie Reste vom Vortag in einem Nicht-Koch-Zeitfenster einsetzen, wenn Kategorie/Saison passen und die geplante Kochmenge reicht. Bei Abwesenheit nur als mitnehmbar eingestufte Reste. Nur bereits explizit geplante Kochmengen;
   keine automatisch erzeugten großen Restemengen und keine Bestands-/Haltbarkeitsgarantie.
-- Abwechslung: möglichst keine Wiederholung innerhalb der Woche und bevorzugt Gerichte,
+- Abwechslung bei Hauptmahlzeiten und besonderen Wochenendfrühstücken: möglichst keine Wiederholung innerhalb der Woche und bevorzugt Gerichte,
   die nicht innerhalb des eingestellten Abstands (Standard 14 Tage) in früheren Wochen
   geplant wurden. Bei kleinem Bestand wird der Abstand bewusst gelockert. Kein
   Zwang, immer das gleiche Gericht wiederzuverwenden.

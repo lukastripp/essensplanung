@@ -3,23 +3,36 @@
   "recipes": [
     {
       "name": "Testgericht A",
-      "categories": ["lunch", "dinner"],
+      "categories": [
+        "lunch",
+        "dinner"
+      ],
       "servings": 2,
       "calories": null,
       "ingredients": [],
       "instructions": "",
       "url": "",
-      "favorite": false
+      "favorite": false,
+      "details": {
+        "meal_type": "cook",
+        "breakfast_rule": "auto"
+      }
     },
     {
       "name": "Testgericht B",
-      "categories": ["breakfast"],
+      "categories": [
+        "breakfast"
+      ],
       "servings": 2,
       "calories": null,
       "ingredients": [],
       "instructions": "",
       "url": "",
-      "favorite": false
+      "favorite": false,
+      "details": {
+        "meal_type": "auto",
+        "breakfast_rule": "auto"
+      }
     }
   ]
 }

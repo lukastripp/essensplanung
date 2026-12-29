@@ -127,7 +127,7 @@ class TestPanelSetup(unittest.IsolatedAsyncioTestCase):
             panel_custom.async_register_panel.assert_awaited_once_with(
                 hass,webcomponent_name="essensplanung-panel",frontend_url_path="essensplanung",
                 sidebar_title="Essensplanung",sidebar_icon="mdi:silverware-fork-knife",
-                module_url="/essensplanung_static/essensplanung-panel.js?v=1.0.1",
+                module_url="/essensplanung_static/essensplanung-panel.js?v=1.1.0",
                 require_admin=False,embed_iframe=False,config={})
             ws.async_register_command.assert_called_once_with(hass,mod.ws_request)
             hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(entry,mod.PLATFORMS)

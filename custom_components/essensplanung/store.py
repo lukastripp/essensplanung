@@ -35,7 +35,10 @@ PLANNED_RECIPES = """SELECT day,slot,recipe_id FROM meal WHERE kind='meal' AND r
     UNION ALL SELECT e.day,e.slot,e.recipe_id FROM meal_extra e
     JOIN meal m ON m.day=e.day AND m.slot=e.slot WHERE m.kind='meal'"""
 MAX_PEOPLE = 20
-DEFAULT_DETAILS = {"prep_minutes":None,"cook_minutes":None,"rest_minutes":None,"tags":[],"tools":[],"cookbooks":[]}
+MEAL_TYPES = ("auto", "cook", "quick", "to_go", "prep")
+BREAKFAST_RULES = ("auto", "everyday", "weekend", "weekday")
+DEFAULT_DETAILS = {"prep_minutes":None,"cook_minutes":None,"rest_minutes":None,"tags":[],"tools":[],"cookbooks":[],
+                   "meal_type":"auto","breakfast_rule":"auto"}
 SHOP_CATEGORIES = (
     "Obst & Gemüse", "Brot & Backwaren", "Milchprodukte & Eier",
     "Fleisch & Fisch", "Tiefkühl", "Konserven & Gläser", "Mehl, Reis & Nudeln",
@@ -217,6 +220,54 @@ def season_weight(recipe, month):
     if mode == "only" or (mode == "auto" and hits):
         return 0
     return 1
+
+def effective_meal_type(recipe):
+    """Conservative suggestions for older/imported recipes; explicit choices always win.
+
+    Preparation is about the recipe itself (baking bread), not the meal made
+    with its finished product (bread with toppings). Unknown mains count as
+    cooking so they cannot accidentally occupy both main meals.
+    """
+    details = recipe["details"]
+    if details["meal_type"] in MEAL_TYPES[1:]:
+        return details["meal_type"]
+    name = normalized(recipe["name"])
+    meal_words = r"brotzeit|abendbrot|belegt|schnitt(?:e|en)|sandwich|frühstück|fruehstueck|brunch|toast mit|wrap|brot mit (?:käse|aufschnitt|aufstrich|wurst|ei)|brötchen mit (?:käse|aufschnitt|aufstrich|wurst|ei)|\+"
+    if re.search(meal_words, name):
+        if re.search(r"rührei|ruehrei|spiegelei|brunch|brötchen.*(?:\+|und|mit)\s*ei|omelett", name):
+            return "quick"
+        if re.search(r"brotzeit|abendbrot|belegt|schnitt(?:e|en)|sandwich|wrap|toast mit|brot mit|brötchen mit", name):
+            return "to_go"
+    # A bare generic "Brot" may intentionally be an existing simple meal.
+    baking = r"brot\b|brötchen\b|broetchen\b|krustis|krossis|krusties|kosakenbrot|laugenstangen|sauerteig|baguette"
+    generic_bread = name in ("brot", "brötchen", "broetchen", "toast")
+    baking_evidence = any(re.search(r"mehl|hefe|sauerteig", normalized(i["name"])) for i in recipe["ingredients"]) or bool(re.search(r"backen|backofen|teig kneten", normalized(recipe.get("instructions",""))))
+    if (not generic_bread or baking_evidence) and re.search(baking, name) and not re.search(meal_words, name):
+        return "prep"
+    if re.search(r"^(?:brot|brötchen|broetchen|toast)$|shake|smoothie|bircher|joghurt|quark|skyr|müsli|muesli|overnight oats|sandwich|wrap|brotzeit|abendbrot|couscous.sal(at|ad)", name):
+        return "quick" if re.search(r"warm|gekocht", name) else "to_go"
+    if re.search(r"porridge|rührei|ruehrei|spiegelei|gemüseomelett|müslibrei|milchreis", name) and "breakfast" in recipe["categories"]:
+        return "quick"
+    if details["cook_minutes"] == 0 and details["prep_minutes"] is not None and details["prep_minutes"] <= 15:
+        return "quick"
+    return "cook"
+
+def effective_breakfast_rule(recipe):
+    rule = recipe["details"]["breakfast_rule"]
+    if rule in BREAKFAST_RULES[1:]:
+        return rule
+    name = normalized(recipe["name"])
+    if re.search(r"brunch|rührei|ruehrei|spiegelei|omelett|pfannkuchen|waffel|brötchen.*(?:\+|und|mit)|frühstück.*brötchen|brötchen.*frühstück", name):
+        return "weekend"
+    if effective_meal_type(recipe) == "cook":
+        return "weekend"
+    # Regular breakfasts need not obey the long main-meal repetition gap.
+    return "everyday"
+
+def recipe_fits_slot(recipe, slot):
+    """Midday/evening are flexible main-meal times; breakfast stays separate."""
+    cats = recipe["categories"]
+    return slot in cats if slot == "breakfast" else any(s in cats for s in ("lunch", "dinner"))
 
 SEED_WEEK = "2026-12-28"
 # Fictional, optional demo week. Existing households are never reseeded.
@@ -494,6 +545,8 @@ class MealStore:
             out[k] = bool(out[k])
         out["details"] = {**DEFAULT_DETAILS, **json.loads(out.get("details", "{}"))}
         out["effective_season"], out["season_detected"] = effective_season(out)
+        out["effective_meal_type"] = effective_meal_type(out)
+        out["effective_breakfast_rule"] = effective_breakfast_rule(out)
         return out
 
     @staticmethod
@@ -578,6 +631,8 @@ class MealStore:
             r.pop("has_photo")
             r.pop("effective_season", None)
             r.pop("season_detected", None)
+            r.pop("effective_meal_type", None)
+            r.pop("effective_breakfast_rule", None)
             recipes.append(r)
         return {"recipes": recipes}
 
@@ -1094,7 +1149,7 @@ class MealStore:
             for source, target in ((ra, b), (rb, a)):
                 for rid in source["recipe_ids"]:
                     cats = json.loads(db.execute("SELECT categories FROM recipe WHERE id=?", (rid,)).fetchone()["categories"])
-                    if target[1] not in cats:
+                    if not recipe_fits_slot({"categories":cats}, target[1]):
                         raise ValueError("Mindestens ein Rezept passt nicht in die Zielkategorie.")
         for source, target in ((ra, b), (rb, a)):
             self.save_meal(db, target[0], {**source, "slot": target[1]})
@@ -1177,6 +1232,11 @@ class MealStore:
                     if not isinstance(vals,list) or len(vals)>30:
                         raise ValueError("Maximal 30 Schlagwörter je Gruppe.")
                     updated[key] = list(dict.fromkeys(clean(x,60) for x in vals if clean(x,60)))
+            for key, allowed in (("meal_type", MEAL_TYPES), ("breakfast_rule", BREAKFAST_RULES)):
+                if key in details:
+                    if details[key] not in allowed:
+                        raise ValueError("Ungültige Mahlzeitenart oder Frühstücksregel.")
+                    updated[key] = details[key]
             db.execute("UPDATE recipe SET details=? WHERE id=?", (json.dumps(updated,ensure_ascii=False),rid))
         return rid
 
@@ -1206,7 +1266,9 @@ class MealStore:
         if target is not None:
             if not isinstance(target, dict) or target.get("day") not in days or target.get("slot") not in MEALS:
                 raise ValueError("Ungültige Zielmahlzeit.")
-        recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe WHERE archived=0")]
+        all_recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe")]
+        by_id = {r["id"]:r for r in all_recipes}
+        recipes = [r for r in all_recipes if not r["archived"] and r["effective_meal_type"] != "prep"]
         history = {}
         for r in db.execute(f"""WITH planned AS ({PLANNED_RECIPES}) SELECT m.day,m.recipe_id FROM planned m
             WHERE m.recipe_id IS NOT NULL AND m.day BETWEEN ? AND ?
@@ -1220,8 +1282,9 @@ class MealStore:
         existing = self.read_meals(db, days[0], days[-1])
         targets = []
         used = {}
+        presences = {day:self.presence(db,day) for day in days}
         for day in days:
-            p = self.presence(db, day)
+            p = presences[day]
             for slot in MEALS:
                 people = sum(p["participation"][slot].values())
                 row = existing.get((day,slot), self.empty_meal())
@@ -1232,20 +1295,73 @@ class MealStore:
                 elif people:
                     for rid in row["recipe_ids"]:
                         used[rid] = used.get(rid, 0) + 1
+        # Reserve at most one active lunch/dinner cooking session per day.
+        # Count all protected/manual meals (including archived linked recipes).
+        # A leftover is already cooked; breakfast is planned independently.
+        target_keys = {(day,slot) for day,slot,_ in targets}
+        def cooking(row):
+            return (row["kind"]=="meal" and not row["source_day"] and
+                    any(by_id[rid]["effective_meal_type"] in ("cook","prep") for rid in row["recipe_ids"] if rid in by_id))
+        def base_candidates(day,slot):
+            return [r for r in recipes if recipe_fits_slot(r,slot) and season_weight(r,parse_date(day).month)>0]
+        def away(day,slot):
+            return not all(presences[day]["attendance"][slot].values())
+        def away_eaters(day,slot):
+            p=presences[day]
+            return any(eats and not p["attendance"][slot][pid] for pid,eats in p["participation"][slot].items())
+        def home_count(day,slot):
+            return sum(presences[day]["attendance"][slot].values())
+        cook_slots = {}
+        conflicts = 0
+        for day in days:
+            preserved = 0
+            for slot in ("lunch","dinner"):
+                row=existing.get((day,slot),self.empty_meal())
+                if (day,slot) not in target_keys and cooking(row) and (row["cook_portions"] or self.meal_demand(db,day,slot,row,presences[day])):
+                    preserved += 1
+            if preserved:
+                conflicts += int(preserved>1)
+                continue
+            possible=[slot for slot in ("lunch","dinner") if (day,slot) in target_keys and home_count(day,slot)>0
+                      and not away_eaters(day,slot) and any(r["effective_meal_type"]=="cook" for r in base_candidates(day,slot))]
+            if possible:
+                # Most people home first, dinner on ties. Never ask an away
+                # participant to cook/eat a home-only recipe during this slot.
+                cook_slots[day] = max(possible,key=lambda slot:(home_count(day,slot),slot=="dinner"))
         pantry={r["product_key"]:dict(r) for r in db.execute("SELECT * FROM pantry")}
         stock_prefs={r["product_key"]:r["stock"] for r in db.execute("SELECT product_key,stock FROM shopping_product")}
         ratings={r["recipe_id"]:r["mean"] for r in db.execute("SELECT recipe_id,AVG(rating) AS mean FROM recipe_rating GROUP BY recipe_id")}
-        count = missing = fallback = 0
+        count = missing = fallback = cleared = 0
         for day, slot, row in targets:
-            candidates = [r for r in recipes if slot in r["categories"] and season_weight(r, parse_date(day).month)>0]
-            if use_leftovers and not self.meal_filled(row):
+            candidates = base_candidates(day,slot)
+            d = parse_date(day)
+            weekend = d.weekday()>=5
+            main_cook = slot!="breakfast" and cook_slots.get(day)==slot
+            if slot=="breakfast":
+                candidates=[r for r in candidates if r["effective_breakfast_rule"] != ("weekday" if weekend else "weekend")]
+                if away_eaters(day,slot):
+                    candidates=[r for r in candidates if r["effective_meal_type"]=="to_go"]
+                if weekend:
+                    special=[r for r in candidates if r["effective_breakfast_rule"]=="weekend"]
+                    if special:
+                        candidates=special
+            elif main_cook:
+                candidates=[r for r in candidates if r["effective_meal_type"]=="cook"]
+            else:
+                allowed=("to_go",) if away(day,slot) else ("quick","to_go")
+                candidates=[r for r in candidates if r["effective_meal_type"] in allowed]
+            if use_leftovers and not main_cook and not self.meal_filled(row):
                 prev=(parse_date(day)-timedelta(days=1)).isoformat()
-                demand=sum(self.presence(db,day)["participation"][slot].values())
+                demand=sum(presences[day]["participation"][slot].values())
                 for (sd,ss),src in self.read_meals(db,prev,day).items():
                     if sd!=prev or not src["cook_portions"] or src["source_day"] or not src["recipe_ids"]:
                         continue
                     allocated=sum(self.meal_demand(db,r["day"],r["slot"],self.read_meals(db,r["day"],r["day"])[(r["day"],r["slot"])]) for r in db.execute("SELECT day,slot FROM meal WHERE source_day=? AND source_slot=?",(sd,ss)).fetchall())
-                    if src["cook_portions"]-self.meal_demand(db,sd,ss,src)-allocated>=demand and all(any(x["id"]==rid and slot in x["categories"] and season_weight(x,parse_date(day).month)>0 for x in recipes) for rid in src["recipe_ids"]):
+                    if src["cook_portions"]-self.meal_demand(db,sd,ss,src)-allocated>=demand and all(
+                        any(x["id"]==rid and recipe_fits_slot(x,slot) and season_weight(x,d.month)>0
+                            and (slot!="breakfast" or x["effective_breakfast_rule"]!=("weekday" if weekend else "weekend"))
+                            and (not (away(day,slot) if slot!="breakfast" else away_eaters(day,slot)) or x["effective_meal_type"]=="to_go")
+                            for x in recipes) for rid in src["recipe_ids"]):
                         self.save_meal(db,day,{"slot":slot,"source_day":sd,"source_slot":ss})
                         count+=1
                         break
@@ -1255,24 +1371,31 @@ class MealStore:
                     continue
             if not candidates:
                 missing += 1
+                # A deliberate reroll must not retain an incompatible old
+                # second cooking meal or a bread-baking recipe. Keep its note,
+                # portion override and participation; never touch protected cells.
+                if not fill_only and row["recipe_ids"]:
+                    self.save_meal(db,day,{"slot":slot,"note":row["note"],"portions":row["portions"]})
+                    cleared += 1
                 continue
             old = row.get("recipe_id")
             alternatives = [r for r in candidates if r["id"] != old]
             if alternatives:
                 candidates = alternatives
-            d = parse_date(day)
             def recent(r):
                 return any(0 <= (d - prev).days < gap for prev in history.get(r["id"], []))
-            fresh = [r for r in candidates if not used.get(r["id"]) and not recent(r)]
-            if fresh:
-                candidates = fresh
-            else:
-                fallback += 1
-                min_use = min(used.get(r["id"], 0) for r in candidates)
-                candidates = [r for r in candidates if used.get(r["id"], 0) == min_use]
-                older = [r for r in candidates if not recent(r)]
-                if older:
-                    candidates = older
+            # Weekday breakfast intentionally repeats the familiar choices.
+            if slot!="breakfast" or weekend and all(r["effective_breakfast_rule"]=="weekend" for r in candidates):
+                fresh = [r for r in candidates if not used.get(r["id"]) and not recent(r)]
+                if fresh:
+                    candidates = fresh
+                else:
+                    fallback += 1
+                    min_use = min(used.get(r["id"], 0) for r in candidates)
+                    candidates = [r for r in candidates if used.get(r["id"], 0) == min_use]
+                    older = [r for r in candidates if not recent(r)]
+                    if older:
+                        candidates = older
             def weight(r):
                 base=(2 if r["favorite"] else 1)*season_weight(r,d.month)*(0.5+ratings.get(r["id"],3)/3)
                 details=r["details"]
@@ -1310,7 +1433,11 @@ class MealStore:
             self.save_meal(db, day, {"slot": slot, "recipe_id": rid, "note": row.get("note", ""), "portions": row.get("portions")})
             used[rid] = used.get(rid, 0) + 1
             count += 1
-        return f"{count} Mahlzeit(en) gewürfelt." + (f" {fallback} mit gelockertem Wiederholungsabstand (kleiner Bestand)." if fallback else "") + (f" {missing} ohne passendes Rezept (Kategorie/Saison)." if missing else "")
+        return (f"{count} Mahlzeit(en) gewürfelt."
+                + (f" {fallback} mit gelockertem Wiederholungsabstand (kleiner Bestand)." if fallback else "")
+                + (f" {missing} ohne passendes Rezept (Mahlzeitenart, Anwesenheit oder Saison)." if missing else "")
+                + (f" {cleared} nicht passend belegte Felder beim Neuwürfeln geleert." if cleared else "")
+                + (f" Hinweis: An {conflicts} Tag(en) bleiben mehrere bereits bestehende Kochmahlzeiten unverändert." if conflicts else ""))
 
     def snapshot(self, db, start, notice=""):
         days = []

@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.0.1 · Deutsch
+Stand 1.1.0 · Deutsch
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -42,7 +42,7 @@ Plane Frühstück, Mittagessen und Abendessen für die ganze Woche.
 2. In jeder Mahlzeit den Namen einer Person antippen, um nur diese Anwesenheit zu ändern. Grün bedeutet alle da, Gelb teilweise, Rot niemand da.
 3. Leere Zelle (+) oder Stift öffnen. Rezept(e) auswählen, eine eigene Bezeichnung und gegebenenfalls Notiz, Portionszahl und Fixierung eintragen. Du kannst Rezepte auch aus dem Rezeptbestand in die Kachel ziehen oder antippen und danach eine Zelle wählen.
 4. Mehrere Rezepte in einer Mahlzeit sind möglich, etwa Brötchenrezept plus Aufstrich und Ei. Die Rezepte bleiben separat anklickbar, Zutaten fließen in den Wochenbedarf ein.
-5. Für Essen bei Freunden, Urlaub oder Feiertag den Haken Als Ereignis / Platzhalter setzen, Titel und Kategorie wählen. Ein Ereignis hat keine Rezeptzutaten und wird nicht automatisch gewürfelt.
+5. Die Kacheln zeigen ihre Mahlzeitenart: Kochen, Schnell oder To-go; Frühstück zeigt die Frühstücksregel. Sind zwei Kochmahlzeiten bereits vorhanden, erscheint ein Hinweis am Tageskopf. Für Essen bei Freunden, Urlaub oder Feiertag den Haken Als Ereignis / Platzhalter setzen, Titel und Kategorie wählen. Ein Ereignis hat keine Rezeptzutaten und wird nicht automatisch gewürfelt.
 6. Über den Mahlzeitentitel ziehen, um eine nicht fixierte Kachel zu verschieben oder zu tauschen. Fixierte, zusammengesetzte oder benannte Mahlzeiten werden beim automatischen Würfeln geschützt.
 
 ## 3. Tagesansicht, Mitnehmen, Meal-Prep und Reste
@@ -68,11 +68,12 @@ Auch außerhalb einer Mahlzeit kannst du Rezepte verknüpfen.
 Das Rezeptbuch ist deine gemeinsame Grundlage für Planung und Einkauf.
 
 1. Rezepte → Neues Rezept. Name, Kategorien (Frühstück/Mittag/Abend), Grundportionen, Zutaten (Menge | Einheit | Name), Zubereitung sowie optional Quelle, Foto, Energie je Portion, Zubereitungszeiten, tags und Geräte/Sammlungen eintragen.
-2. Vorhandene Rezeptfotos können als Anhang gespeichert werden; automatische Texterkennung ist nicht Bestandteil des Dashboards. Für Foto-/Screenshot-Import in einem separaten Chat die Rezeptimport-Startanweisung aus GitHub nutzen und die erzeugte JSON-Datei unter JSON importieren öffnen.
-3. Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes importieren, Vorschau prüfen. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.
-4. Im Rezeptbuch suchen, nach Kategorie, Schlagwort, Gerät oder Sammlung filtern. Favoriten setzen, pro Person bewerten, Rezept als Variante duplizieren oder bearbeiten.
-5. Über JSON exportieren ausgewählte oder alle Rezepte herunterladen, bei Bedarf inklusive Fotos. Der Rezept-Export ist kein vollständiges Datenbank-Backup.
-6. Archivieren entfernt ein Rezept aus der neuen Auswahl, erhält historische Verknüpfungen. Archivierte Rezepte können reaktiviert werden. Löschen ist endgültig und entfernt die Verknüpfungen nach Bestätigung.
+2. Im Rezepteditor die Mahlzeitenart auswählen: Kochen, schnell zu Hause, To-go oder Vorbereitung/Backen. Automatisch erkannte Typen sind Vorschläge und können überschrieben werden. Für Frühstück zusätzlich Alltag, Wochenende oder Werktage wählen.
+3. Vorhandene Rezeptfotos können als Anhang gespeichert werden; automatische Texterkennung ist nicht Bestandteil des Dashboards. Für Foto-/Screenshot-Import in einem separaten Chat die Rezeptimport-Startanweisung aus GitHub nutzen und die erzeugte JSON-Datei unter JSON importieren öffnen.
+4. Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes importieren, Vorschau prüfen. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.
+5. Im Rezeptbuch suchen, nach Mahlzeitenart, Kategorie, Schlagwort, Gerät oder Sammlung filtern. Favoriten setzen, pro Person bewerten, Rezept als Variante duplizieren oder bearbeiten.
+6. Über JSON exportieren ausgewählte oder alle Rezepte herunterladen, bei Bedarf inklusive Fotos. Der Rezept-Export ist kein vollständiges Datenbank-Backup.
+7. Archivieren entfernt ein Rezept aus der neuen Auswahl, erhält historische Verknüpfungen. Archivierte Rezepte können reaktiviert werden. Löschen ist endgültig und entfernt die Verknüpfungen nach Bestätigung.
 
 ![Rezeptbuch mit fiktiven Beispieldaten](preview/rezepte.png)
 
@@ -82,8 +83,10 @@ Automatisch Vorschläge aus deinen eigenen Rezepten erzeugen.
 
 1. Im Rezepteditor Saison automatisch erkennen lassen, ganzjährig setzen, bestimmte Monate bevorzugen oder nur dann einplanen. Frische Kürbisse werden z. B. vor allem September bis November erkannt; manuelle Planung bleibt möglich.
 2. Im Wochenplan Woche würfeln öffnen. Nur freie Felder füllen oder vorhandene einfache, nicht fixierte Mahlzeiten neu würfeln wählen. Wiederholungsabstand und Planungsprofil festlegen.
-3. Die Vorschläge berücksichtigen Kategorien, Anwesenheit/Essensbedarf, Saison, Favoriten, Bewertungen, Zeitaufwand und – soweit vorhanden – Vorräte. Platzhalter und fixierte bzw. geschützte Mahlzeiten bleiben erhalten.
-4. Im Mahlzeiteneditor kann auch nur eine einzelne Zelle gewürfelt werden. Vorschläge prüfen und gegebenenfalls manuell ändern.
+3. Mittag/Abend: maximal einmal aktiv kochen. Der Zeitpunkt mit den meisten zu Hause erhält die Kochmahlzeit; bei Gleichstand der Abend. Wer unterwegs eine Portion benötigt, bekommt keine neue Kochmahlzeit in diesem Zeitfenster. Das andere Zeitfenster ist schnell, bei Abwesenheit To-go. Im Zahnrad Mitnehm-Portionen für die jeweiligen Personen einstellen.
+4. Frühstück unter der Woche nutzt Alltagsrezepte, die sich auch täglich wiederholen dürfen (z. B. Bircher, Müsli). Am Wochenende haben die dafür markierten Frühstücke Vorrang. Backrezepte wie Dinkelkrossis oder Kosakenbrot nicht würfeln: als Vorbereitung in Tagesnotiz verknüpfen; belegte Schnitten/Brotzeit als eigenes To-go-Rezept anlegen.
+5. Die Vorschläge berücksichtigen weiterhin Saison, Favoriten, Bewertungen, Zeitaufwand und Vorräte. Platzhalter und geschützte Mahlzeiten bleiben erhalten und zählen ggf. gegen das Kochlimit. Wenn passende Rezepte fehlen, bleiben Felder frei; beim Neuwürfeln können nicht geschützte unpassende Rezepte entfernt werden.
+6. Im Mahlzeiteneditor kann auch nur eine einzelne Zelle gewürfelt werden. Vorschläge prüfen und gegebenenfalls manuell ändern.
 
 ## 7. Kochmodus und Timer
 

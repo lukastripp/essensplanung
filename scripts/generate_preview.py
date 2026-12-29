@@ -97,6 +97,19 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
         for slot in slots:
             request("attendance", {"day":day,"person":person,"slot":slot,"home":False})
     request("meal", {"day":"2026-12-31","slot":"dinner","kind":"event","title":"Bei Freunden","event_type":"friends"})
+    for name,categories,meal_type,breakfast_rule,items in [
+        ("Brotzeit mit Käse",["lunch","dinner"],"to_go","auto",[("Vollkornbrot",4,"Scheiben"),("Käse",100,"g"),("Gurke",1,"Stk")]),
+        ("Bircher-Müsli",["breakfast"],"to_go","everyday",[("Haferflocken",100,"g"),("Apfel",2,"Stk"),("Joghurt",200,"g")]),
+        ("Joghurt-Shake",["lunch","dinner"],"to_go","auto",[("Joghurt",250,"g"),("Banane",2,"Stk")]),
+        ("Schnelles Gemüseomelett",["lunch","dinner"],"quick","auto",[("Eier",4,"Stk"),("Paprika",1,"Stk")]),
+        ("Frühstück mit Brötchen und Ei",["breakfast"],"quick","weekend",[("Brötchen",4,"Stk"),("Eier",2,"Stk")]),
+    ]:
+        request("recipe",{"name":name,"categories":categories,"servings":2,"details":{"meal_type":meal_type,"breakfast_rule":breakfast_rule},
+                          "ingredients":[{"name":n,"amount":a,"unit":u} for n,a,u in items]})
+    people=request("get",{})["settings"]["people"]
+    people[1]["packed_slots"]=["lunch"]
+    request("settings",{"people":people})
+    request("generate",{"fill_only":False,"gap":14})
     data=request("get",{})
     bread=next(r for r in data["recipes"] if r["name"]=="Vollkornbrot")
     request("day_note", {"day":"2026-12-30","note":"Brot vorbereiten","recipes":[{"recipe_id":bread["id"],"shopping":True}]})
@@ -104,7 +117,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     # Use the standard installed Chrome on GitHub runners if available.
     chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable")
     browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
-    page = browser.new_page(viewport={"width":1600,"height":1080},device_scale_factor=1,locale="de-DE",timezone_id="Europe/Berlin")
+    page = browser.new_page(viewport={"width":1600,"height":1240},device_scale_factor=1,locale="de-DE",timezone_id="Europe/Berlin")
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.expose_function("mealRequest", lambda q: {"services": []} if q["action"] == "notify_services" else store.request(q["action"],q["week"],q.get("data",{})))
@@ -129,6 +142,16 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Anleitung",exact=True).click()
     page.locator(".help-page").wait_for()
     page.screenshot(path=str(output/"anleitung.png"),animations="disabled")
+    # Real browser smoke test for the new controls and their stored values.
+    page.get_by_role("button", name="Rezepte", exact=True).click()
+    card=page.locator(".recipe-card").filter(has_text="Brotzeit mit Käse")
+    card.get_by_role("button",name="Bearbeiten",exact=True).click()
+    page.locator('select[name="meal_type"]').select_option("quick")
+    page.locator('select[name="breakfast_rule"]').select_option("weekday")
+    page.get_by_role("button",name="Rezept speichern",exact=True).click()
+    page.locator("dialog").wait_for(state="hidden")
+    saved=next(r for r in request("get",{})["recipes"] if r["name"]=="Brotzeit mit Käse")
+    assert saved["details"]["meal_type"]=="quick" and saved["details"]["breakfast_rule"]=="weekday"
     assert not errors, errors
     browser.close()
     print("Four real panel previews rendered successfully with demo data.")

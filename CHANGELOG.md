@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.1.0 – Alltagstauglicher Wochenplan
+- Maximal eine neue Kochmahlzeit pro Tag in Mittag/Abend; Auswahl nach Anwesenheit, bei Gleichstand abends.
+- Schnelle Mahlzeiten und To-go, separate Back-/Vorbereitungsrezepte, einstellbare Frühstücksregeln mit bewusst wiederholbaren Alltagsfrühstücken und Wochenendideen.
+- Mahlzeitenarten in Kacheln, Rezepteditor und Filter; Vorbereitungsrezepte über Tagesnotizen nutzbar.
+- Bei fehlenden passenden Rezepten bleiben Felder frei; geschützte bestehende Pläne bleiben erhalten.
+- Rückwärtskompatibler JSON-Import/Export, keine Schemaänderung; automatische Einstufung für Altbestand.
+- Tests für Anwesenheit, Kochlimit, Frühstück, Vorbereitung, Reste, Import/Export und Upgrade.
+
 ## 1.0.1 – Anleitung und Darstellung
 - Neuer eigenständiger Tab **Anleitung** vor Diagnose, direkt in der Integration und ohne Datenbankverbindung lesbar.
 - Vollständige GitHub-Schritt-für-Schritt-Anleitung für Einrichtung, Planung, Rezepte, Einkauf, Vorräte, Anwesenheit, HA-Entitäten, Diagnose und Backup.

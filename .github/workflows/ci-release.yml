@@ -60,8 +60,8 @@ jobs:
           version="$(python -c 'import json; print(json.load(open("custom_components/essensplanung/manifest.json"))["version"])')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           tag="v$version"
-          # The requested 1.0.1 patch is automatic, later releases manual.
-          if [ "$EVENT" != "workflow_dispatch" ] && [ "$version" != "1.0.1" ]; then
+          # Publish the requested 1.1.0 release; later versions remain manual.
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$version" != "1.1.0" ]; then
             echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -100,7 +100,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="v$VERSION"
-          zip -qr "Essensplanung_Home_Assistant_${tag}.zip" custom_components README.md LICENSE CHANGELOG.md RELEASE_NOTES.md docs Anwesenheitsimport-Startanweisung.md Rezeptimport-Startanweisung.md *-vorlage.json
+          zip -qr "Essensplanung_Home_Assistant_${tag}.zip" custom_components README.md LICENSE CHANGELOG.md RELEASE_NOTES.md docs Anwesenheitsimport-Startanweisung.md Rezeptimport-Startanweisung.md *-vorlage.json -x "*/__pycache__/*" "*.pyc"
           gh release create "$tag" "Essensplanung_Home_Assistant_${tag}.zip" \
             --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse HEAD)" --title "Essensplanung $VERSION – Stable" \
             --notes-file RELEASE_NOTES.md --latest

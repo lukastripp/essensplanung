@@ -348,7 +348,7 @@ class TestStore(unittest.TestCase):
         for day in out["days"]:
             for slot,m in day["meals"].items():
                 if m["recipe_id"]:
-                    self.assertIn(slot,recipes[m["recipe_id"]]["categories"])
+                    self.assertTrue(mod.recipe_fits_slot(recipes[m["recipe_id"]],slot))
 
     def test_per_meal_attendance_shopping_history_and_restart(self):
         out = self.call("recipe", {"name":"Mehrfachgericht","categories":list(mod.MEALS),

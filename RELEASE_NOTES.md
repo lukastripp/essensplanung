@@ -1,13 +1,14 @@
-# Essensplanung 1.0.1 – Anleitung und Darstellung
+# Essensplanung 1.1.0 – Alltagstauglicher Wochenplan
 
-- **Anleitung** als neuer Menüpunkt direkt vor Diagnose: Schritt-für-Schritt-Hilfe im Dashboard, auch ohne Datenbankverbindung.
-- Vollständiges [How-to auf GitHub](https://github.com/lukastripp/essensplanung/blob/main/docs/HOWTO.md).
-- Optimiertes Kalender-Teller-Icon und Logo für Light/Dark Mode.
-- Original-Dashboard-Vorschaubilder mit ausschließlich fiktiven Beispieldaten.
-- Keine Änderung am SQLite-Schema oder an der bestehenden Migration.
+- **Eine Kochmahlzeit am Tag**: Mittag und Abend werden flexibel geplant, die Kochmahlzeit bevorzugt bei gemeinsamer Anwesenheit und bei Gleichstand abends.
+- **To-go und schnelle Mahlzeiten**: bei Abwesenheit mit geplantem Bedarf mitnehmbare Auswahl; keine zweite Kochmahlzeit als Notlösung.
+- **Frühstück nach Routine**: Müsli/Bircher etc. dürfen sich werktags wiederholen, besondere Frühstücke am Wochenende.
+- **Vorbereitung/Backen**: Brot- und Brötchenrezepte bleiben im Rezeptbuch und können über Tagesnotizen geplant werden, erscheinen aber nicht als eigenständige gewürfelte Mahlzeit.
+- Neue Mahlzeitenarten und Frühstücksregeln im Rezepteditor, Filter und Kennzeichnungen im Plan. Automatische Einstufung für Altbestand; manuell korrigierbar.
+- JSON-Import/Export rückwärtskompatibel; keine Schemaänderung und keine erneute Datenbankinitialisierung. Bestehende geschützte Mahlzeiten bleiben unangetastet.
 
 ## Update
 HACS → Essensplanung → Aktualisieren, danach Home Assistant neu starten.
-Vor dem Update ein vollständiges HA-Backup anlegen und die SQLite-Datei beibehalten.
+Vorher vollständiges Backup erstellen. Im Rezeptbuch die automatische Einstufung prüfen, ggf. Mitnehm-Portionen im Zahnrad einstellen und **Woche würfeln → Einfache, nicht fixierte Mahlzeiten neu würfeln** wählen. Unpassende freie Felder werden nicht erzwungen befüllt.
 
-[Weiter zur README](https://github.com/lukastripp/essensplanung).
+[Vollständige Anleitung](https://github.com/lukastripp/essensplanung/blob/main/docs/HOWTO.md)

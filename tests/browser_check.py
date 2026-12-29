@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     assert b_dinner.get_attribute("aria-pressed") == "false"
     assert page.locator('[data-act="attendance"][data-day="2026-12-28"][data-person="b"][data-slot="breakfast"]').get_attribute("aria-pressed") == "true"
     assert page.locator('.mealbox.off[data-day="2026-12-28"][data-slot="dinner"]').count()==1
-    page.screenshot(path=str(root.parent/"essensplanung-panel-preview-v1.0.1.png"),full_page=True)
+    page.screenshot(path=str(root.parent/"essensplanung-panel-preview-v1.1.0.png"),full_page=True)
     # Restore original attendance before other smoke checks.
     a_day.click()
     page.wait_for_function("""() => document.querySelector('essensplanung-panel').data.days[0].attendance.breakfast.a === true""")
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("heading",name="Einkaufsliste").wait_for()
     page.get_by_role("button",name="Wochenplan").click()
     page.set_viewport_size({"width":390,"height":844})
-    page.screenshot(path=str(root.parent/"essensplanung-panel-mobile-preview-v1.0.1.png"),full_page=True)
+    page.screenshot(path=str(root.parent/"essensplanung-panel-mobile-preview-v1.1.0.png"),full_page=True)
     assert not errors, errors
     browser.close()
     print("Browser smoke test passed")

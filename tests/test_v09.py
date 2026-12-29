@@ -107,7 +107,7 @@ class Test09(unittest.TestCase):
         res=self.call("pantry",{"name":"Reis","quantity":0,"unit":"kg","minimum":1,"status":"empty"})
         self.assertEqual(self.item(res,"reis")["buy_quantities"],[{"amount":1,"unit":"kg"}])
     def test_recipe_details_rating_duplicate_export(self):
-        d={"prep_minutes":12,"cook_minutes":30,"rest_minutes":0,"tags":["schnell"],"tools":["Backofen"],"cookbooks":["Alltag"]}
+        d={"prep_minutes":12,"cook_minutes":30,"rest_minutes":0,"tags":["schnell"],"tools":["Backofen"],"cookbooks":["Alltag"],"meal_type":"cook","breakfast_rule":"auto"}
         r=self.recipe(details=d)
         res=self.call("recipe_rating",{"id":r["id"],"person":"a","rating":5})
         self.assertEqual(next(x for x in res["recipes"] if x["id"]==r["id"])["ratings"],{"a":5})
