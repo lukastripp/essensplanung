@@ -1,0 +1,20 @@
+# Änderungen
+
+## 1.0.0 – erster Stable-Release
+- Nativer grafischer Home-Assistant-Config-Flow inkl. Haushaltsnamen, 1–20 Personen und optionaler Demo.
+- Automatische YAML-Übernahme; keine manuelle Änderung der configuration.yaml nötig.
+- SQLite bleibt maßgebliche Datenquelle, ohne erneute Beispieldaten oder Überschreiben des Bestands.
+- Gebündeltes Frontend; native Plattformen und Zeitintervalle über Config-Entry-Lebenszyklus.
+- Übernahme vorhandener DB bei manueller Neueinrichtung; Schutz gegen versehentliche Neuanlage.
+- HACS-Metadaten, lokales Integrationslogo, MIT-Lizenz, GitHub-Workflows und Release-Notizen.
+- 38 Python-Tests sowie Node-Frontend-Vertragstest. Echte Home-Assistant-Installation noch praktisch zu prüfen.
+
+## 0.9.0 – kumulatives Update von 0.6.0 (0.7/0.8/0.9)
+- SQLite-Schema 5, erhaltende Migration von 1–4.
+- Separater Essensbedarf inkl. Mitnehm-Vorgaben, Meal-Prep, Resteverknüpfungen über Wochenwechsel.
+- Produkt-Einkaufsorte, manuelle Einkäufe, Zutatenherkunft, Synonyme, optionale Vorratsmengen/Mindestreserve/MHD.
+- Tagesansicht, Rezept-URL-Import, Zeiten, Bewertungen, Schlagwörter, Geräte, Sammlungen, Varianten.
+- Kochmodus, Zutatenhaken, Wake-Lock soweit unterstützt, persistente serverseitige Küchentimer mit optionaler Push-Nachricht.
+- Wochenvorlagen, automatische/manuelle Wiederholungen, intelligente gewichtete Planungsprofile.
+- Native Sensoren, Binary Sensor, Kalender und To-do-Liste.
+- 35 Regressionstests/Vertragstests und erweiterter Node-Test; kein echter HA-Server, kein lauffähiger Chromium im Testsystem.

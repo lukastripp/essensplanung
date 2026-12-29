@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Essensplanung einrichten",
+        "description": "Lege deinen lokalen Haushalt an. Personen und Handy-Benachrichtigungen kannst du später jederzeit über das Zahnrad in der Essensplanung ändern.",
+        "data": {
+          "people": "Namen der Haushaltsmitglieder (1–20, durch Kommas getrennt)",
+          "seed_demo": "Beispielgerichte und Beispielwoche (28.12.2026–03.01.2027) anlegen"
+        }
+      },
+      "existing": {
+        "title": "Vorhandene Essensplanung übernehmen",
+        "description": "Eine vorhandene SQLite-Datenbank wurde gefunden. Bestätige, um sie unverändert weiterzuverwenden. Rezepte, Personen, Einstellungen und Pläne bleiben erhalten."
+      }
+    },
+    "error": {
+      "invalid_people": "Bitte 1–20 nicht leere Namen mit maximal 60 Zeichen durch Kommas getrennt eingeben.",
+      "duplicate_people": "Bitte unterschiedliche Namen für die Haushaltsmitglieder verwenden."
+    },
+    "abort": {
+      "already_configured": "Essensplanung ist bereits eingerichtet."
+    }
+  }
+}

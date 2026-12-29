@@ -1,0 +1,20 @@
+{
+  "domain": "essensplanung",
+  "name": "Essensplanung",
+  "codeowners": [
+    "@lukastripp"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "http",
+    "websocket_api",
+    "frontend",
+    "panel_custom"
+  ],
+  "documentation": "https://github.com/lukastripp/essensplanung",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/lukastripp/essensplanung/issues",
+  "requirements": [],
+  "version": "1.0.0"
+}

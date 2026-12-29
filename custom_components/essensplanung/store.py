@@ -1,0 +1,1661 @@
+"""SQLite persistence and planning logic. No Home Assistant dependency."""
+from collections import deque
+from contextlib import contextmanager
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from threading import Lock
+import base64
+import binascii
+import json
+import logging
+import math
+import random
+import re
+import unicodedata
+import uuid
+import sqlite3
+
+_LOGGER = logging.getLogger(__name__)
+ACTION_LABELS = {
+    "attendance": "Anwesenheit ändern", "attendance_import": "Anwesenheitsimport", "day_note": "Tagesnotiz speichern",
+    "meal": "Mahlzeit speichern", "move": "Mahlzeit verschieben",
+    "recipe": "Rezept speichern", "archive": "Archivstatus ändern",
+    "generate": "Woche würfeln", "settings": "Einstellungen speichern",
+    "export_recipes": "Rezept-Export", "import_recipes": "Rezept-Import",
+    "get": "Wochenplan abrufen", "photo": "Rezeptfoto abrufen", "shopping_manual":"Manueller Einkauf", "pantry":"Vorrat ändern", "recipe_rating":"Rezeptbewertung", "duplicate_recipe":"Rezept duplizieren", "template":"Wochenvorlage", "recurring":"Wiederholung", "kitchen_timer":"Küchentimer",
+    "shopping_item": "Einkaufsliste ändern", "shopping_product": "Vorrat/Kategorie ändern", "delete_recipe": "Rezept löschen",
+}
+
+MEALS = ("breakfast", "lunch", "dinner")
+EVENT_TYPES = ("away", "friends", "celebration", "holiday", "other")
+MAX_MEAL_RECIPES = 12
+# The primary recipe stays in the existing meal row; additional recipes are
+# normalized so all links retain referential integrity and the original IDs.
+PLANNED_RECIPES = """SELECT day,slot,recipe_id FROM meal WHERE kind='meal' AND recipe_id IS NOT NULL
+    UNION ALL SELECT e.day,e.slot,e.recipe_id FROM meal_extra e
+    JOIN meal m ON m.day=e.day AND m.slot=e.slot WHERE m.kind='meal'"""
+MAX_PEOPLE = 20
+DEFAULT_DETAILS = {"prep_minutes":None,"cook_minutes":None,"rest_minutes":None,"tags":[],"tools":[],"cookbooks":[]}
+SHOP_CATEGORIES = (
+    "Obst & Gemüse", "Brot & Backwaren", "Milchprodukte & Eier",
+    "Fleisch & Fisch", "Tiefkühl", "Konserven & Gläser", "Mehl, Reis & Nudeln",
+    "Gewürze & Öle", "Getränke", "Sonstiges"
+)
+# Conservative synonyms: meaningful varieties (e.g. Dinkel-/Roggen-/Weizenmehl,
+# oil types and branded products) remain separate.
+PRODUCT_ALIASES = {
+    "eier": ("ei", "Eier"), "ei": ("ei", "Eier"), "hühnereier": ("ei", "Eier"), "hühnerei": ("ei", "Eier"),
+    "speisesalz": ("salz", "Salz"), "tafelsalz": ("salz", "Salz"),
+    "salz": ("salz", "Salz"), "oliven öl": ("olivenöl", "Olivenöl"),
+    "pfeffer": ("pfeffer", "Pfeffer"),
+    "nudeln": ("nudeln", "Nudeln"), "pasta": ("nudeln", "Nudeln"),
+    "tomaten": ("tomate", "Tomaten"), "tomate": ("tomate", "Tomaten"),
+    "zwiebeln": ("zwiebel", "Zwiebeln"), "zwiebel": ("zwiebel", "Zwiebeln"),
+    "kartoffeln": ("kartoffel", "Kartoffeln"), "kartoffel": ("kartoffel", "Kartoffeln"),
+    "möhren": ("karotte", "Karotten"), "karotten": ("karotte", "Karotten"), "karotte": ("karotte", "Karotten"),
+    "äpfel": ("apfel", "Äpfel"), "apfel": ("apfel", "Äpfel"),
+}
+UNIT_MAP = {
+    "mg": ("g", .001), "milligramm": ("g", .001),
+    "g": ("g", 1), "gr": ("g", 1), "gramm": ("g", 1),
+    "kg": ("g", 1000), "kilogramm": ("g", 1000),
+    "ml": ("ml", 1), "milliliter": ("ml", 1),
+    "cl": ("ml", 10), "dl": ("ml", 100), "l": ("ml", 1000), "liter": ("ml", 1000),
+    "tl": ("ml", 5), "teelöffel": ("ml", 5), "el": ("ml", 15), "esslöffel": ("ml", 15),
+    "stk": ("Stk.", 1), "stück": ("Stk.", 1), "stücke": ("Stk.", 1), "st": ("Stk.", 1),
+    "prise": ("Prise", 1), "prisen": ("Prise", 1),
+    "packung": ("Packung", 1), "packungen": ("Packung", 1),
+}
+
+def normalized(text):
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().replace("–", "-").split())
+
+def product_identity(name):
+    key = normalized(name)
+    return PRODUCT_ALIASES.get(key, (key, name.strip()))
+
+def product_defaults(key):
+    # Ordered rules intentionally prefer specific product types over generic words.
+    if re.search(r"tiefkühl|\btk\b|gefroren", key):
+        return "Tiefkühl", False
+    if re.search(r"konserv|dose|\bglas\b|passiert|gehackte tomaten|tomatenmark|eingelegt", key):
+        return "Konserven & Gläser", False
+    if re.search(r"öl$|olivenöl|sonnenblumenöl|rapsöl|salz$|pfeffer|gewürz|zimt|paprikapulver|curry|muskat|kümmel|oregano|thymian|rosmarin|kurkuma|vanille|backpulver|\bhefe\b", key):
+        return "Gewürze & Öle", bool(re.search(r"öl$|salz$|pfeffer|gewürz|zimt|paprikapulver|curry|muskat|kümmel|oregano|thymian|rosmarin|kurkuma", key))
+    if re.search(r"mehl|reis|nudel|pasta|spaghetti|penne|fusilli|haferflock|grieß|couscous|bulgur|linsen|bohnen trocken|stärke|zucker|hafer|saat|kerne|nüsse|mandeln", key):
+        return "Mehl, Reis & Nudeln", bool(re.search(r"mehl|\breis\b|nudel|pasta|spaghetti|penne|fusilli|zucker|stärke", key))
+    if re.search(r"butternut|hokkaido", key):
+        return "Obst & Gemüse", False
+    if re.search(r"milch|joghurt|quark|sahne|käse|butter|skyr|\bei\b|eier|schmand|crème|creme fraiche|mozzarella", key):
+        return "Milchprodukte & Eier", bool(re.search(r"^(?:(?:vollmilch|milch|haltbare milch|h-milch)(?:\s|$)|ei$|eier$|hühnerei$|hühnereier$)", key))
+    if re.search(r"fleisch|hähnchen|huhn|pute|schinken|speck|wurst|rind|schwein|lachs|fisch|garnelen|hackfleisch", key):
+        return "Fleisch & Fisch", False
+    if re.search(r"brot|brötchen|baguette|toast|laugen|tortilla|wrap", key):
+        return "Brot & Backwaren", False
+    if re.search(r"apfel|birne|banane|beere|tomate|zwiebel|kartoffel|karotte|möhre|paprika|kürbis|butternut|hokkaido|spargel|rhabarber|salat|gurke|zucchini|brokkoli|blumenkohl|kohl|lauch|pilz|champignon|knoblauch|sellerie|zitrone|orange|mandarine|avocado|spinat|petersilie|schnittlauch|obst|gemüse|ingwer|traube|pflaume|kirsche|pfirsich|mango|melone", key):
+        return "Obst & Gemüse", False
+    if re.search(r"wasser|saft|tee|kaffee|wein|bier|getränk", key):
+        return "Getränke", False
+    return "Sonstiges", False
+
+def canonical_product(db,name):
+    key, label = product_identity(name)
+    row = db.execute("SELECT product_key FROM product_alias WHERE alias=?", (key,)).fetchone()
+    if row:
+        key = row["product_key"]
+        pref = db.execute("SELECT display_name FROM shopping_product WHERE product_key=?", (key,)).fetchone()
+        label = pref["display_name"] if pref and pref["display_name"] else key
+    return key,label
+
+def base_unit(unit):
+    u=normalized(unit).rstrip(".")
+    return UNIT_MAP.get(u,(u or "ohne Einheit",1))
+
+def printable_quantity(unit,qty):
+    if unit=="g" and qty>=1000:
+        unit,qty="kg",qty/1000
+    elif unit=="ml" and qty>=1000:
+        unit,qty="l",qty/1000
+    return {"amount":round(qty,3),"unit":unit}
+
+def grouped_shopping(db, week, contributions):
+    products={}
+    def add(ing,quantity,source):
+        key,name=canonical_product(db,ing["name"])
+        p=products.setdefault(key,{"key":key,"name":name,"totals":{},"unknown_count":0,"sources":[],"manual_ids":[]})
+        if source:
+            p["sources"].append(source)
+            if source.get("manual_id"):
+                p["manual_ids"].append(source["manual_id"])
+        if quantity is None:
+            p["unknown_count"]+=1
+        else:
+            unit,factor=base_unit(ing["unit"])
+            p["totals"][unit]=p["totals"].get(unit,0)+quantity*factor
+    for entry in contributions:
+        add(entry[0],entry[1],entry[2] if len(entry)>2 else None)
+    for row in db.execute("SELECT * FROM shopping_manual WHERE week=?", (week,)):
+        add({"name":row["name"],"unit":row["unit"]},row["quantity"],{"name":"Manuell","manual_id":row["id"],"product_name":row["name"],"quantity":row["quantity"],"unit":row["unit"]})
+    pantry={r["product_key"]:dict(r) for r in db.execute("SELECT * FROM pantry")}
+    # Low reserve / marked-low products are included even without a recipe.
+    for key,r in pantry.items():
+        minimum=r["minimum"]
+        if key not in products and (r["status"] in ("low","empty") or minimum is not None and r["quantity"] is not None and r["quantity"]<minimum):
+            products[key]={"key":key,"name":r["name"],"totals":{},"unknown_count":0,"sources":[{"name":"Vorrat auffüllen"}],"manual_ids":[]}
+    prefs={r["product_key"]:r for r in db.execute("SELECT * FROM shopping_product")}
+    states={r["product_key"]:r["status"] for r in db.execute("SELECT * FROM shopping_week WHERE week=?", (week,))}
+    aliases={}
+    for r in db.execute("SELECT * FROM product_alias"):
+        aliases.setdefault(r["product_key"],[]).append(r["alias"])
+    result=[]
+    for key,p in products.items():
+        category,stock=product_defaults(key)
+        pref=prefs.get(key)
+        if pref:
+            category=pref["category"] or category
+            stock=bool(pref["stock"]) if pref["stock"] is not None else stock
+        p["name"]=pref["display_name"] or p["name"] if pref else p["name"]
+        totals=p.pop("totals")
+        need=dict(totals)
+        r=pantry.get(key)
+        default="available" if stock else "buy"
+        unknown_buy=bool(p["unknown_count"])
+        if r:
+            if r["status"]=="enough":
+                default="available"
+            elif r["status"] in ("low","empty"):
+                default="buy"
+            if r["quantity"] is not None:
+                unit,factor=base_unit(r["unit"])
+                reserve=(r["minimum"] or 0)*factor
+                required=totals.get(unit,0)+reserve
+                need[unit]=max(0,required-r["quantity"]*factor)
+                default="buy" if unknown_buy or any(q>1e-8 for q in need.values()) else "available"
+            elif r["status"] in ("low","empty") and not need:
+                unknown_buy=True
+        status=states.get(key,default)
+        p.update(category=category,stock=stock,status=status,shop=pref["shop"] if pref else "",
+                 quantities=[printable_quantity(u,q) for u,q in sorted(totals.items())],
+                 buy_quantities=[printable_quantity(u,q) for u,q in sorted(need.items()) if q>1e-8],
+                 buy_unknown=unknown_buy,pantry=r,aliases=aliases.get(key,[]))
+        # Explicit "buy" restores full planned demand, even if measured stock covered it.
+        if status=="buy" and not p["buy_quantities"] and not unknown_buy:
+            p["buy_quantities"]=p["quantities"]
+            p["buy_unknown"]=not bool(p["quantities"])
+        result.append(p)
+    return sorted(result,key=lambda x:(SHOP_CATEGORIES.index(x["category"]),normalized(x["name"])))
+
+SEASON_RULES = [
+    (re.compile(r"butternut|hokkaido|kürbis(?!kern|gewürz|öl|mehl|saat)", re.I), {9, 10, 11}, "Kürbis"),
+    (re.compile(r"spargel", re.I), {4, 5, 6}, "Spargel"),
+    (re.compile(r"erdbeer", re.I), {5, 6, 7}, "Erdbeeren"),
+    (re.compile(r"rhabarber", re.I), {4, 5, 6}, "Rhabarber"),
+]
+
+def effective_season(recipe):
+    mode = recipe.get("season_mode", "auto")
+    months = recipe.get("season_months", [])
+    if mode == "all":
+        return [], []
+    if mode in ("prefer", "only"):
+        return months, []
+    # Exclude clearly conserved/frozen products from fresh-produce heuristics.
+    def fresh(text):
+        return not re.search(r"tiefkühl|\btk\b|gefroren|konserve|aus dem glas|aus der dose|pulver|getrocknet|marmelade", text, re.I)
+    texts = [recipe["name"]] + [i["name"] for i in recipe["ingredients"]]
+    hits = [(m, label) for pattern, m, label in SEASON_RULES if any(fresh(t) and pattern.search(t) for t in texts)]
+    if not hits:
+        return [], []
+    return sorted(set.intersection(*(m for m, _ in hits))), [label for _, label in hits]
+
+def season_weight(recipe, month):
+    months = recipe.get("effective_season", [])
+    mode = recipe.get("season_mode", "auto")
+    hits = recipe.get("season_detected", [])
+    if months and month in months:
+        return 3
+    if mode == "only" or (mode == "auto" and hits):
+        return 0
+    return 1
+
+SEED_WEEK = "2026-12-28"
+# Fictional, optional demo week. Existing households are never reseeded.
+SEED = [
+    ["", "Pizza", ""],
+    ["Porridge", "Linseneintopf", "Gemüseomelett"],
+    ["Vollkornbrot", "Ofenkartoffeln", ""],
+    ["Rührei", "Gemüsesuppe", "Pasta mit Pesto"],
+    ["Porridge", "Couscous-Salat", "Gemüse-Curry"],
+    ["Porridge", "Couscous-Salat", "Kartoffel-Lauch-Suppe"],
+    ["Rührei", "Gemüsesuppe", "Ofengemüse"],
+]
+DAY_NOTES = {2: "Brot vorbereiten", 3: "Vorräte kontrollieren"}
+
+def parse_date(value):
+    if not isinstance(value, str) or len(value) != 10:
+        raise ValueError("Datum muss JJJJ-MM-TT sein.")
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Ungültiges Datum.") from None
+
+
+def clean(value, max_length=1000):
+    if not isinstance(value, str) or len(value) > max_length:
+        raise ValueError(f"Text muss höchstens {max_length} Zeichen enthalten.")
+    return value.strip()
+
+
+def integer(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError(f"Ganzzahl zwischen {low} und {high} erforderlich.")
+    return value
+
+
+def boolean(value):
+    if type(value) is not bool:
+        raise ValueError("Ein/Aus-Wert erforderlich.")
+    return int(value)
+
+
+def amount(value):
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or not 0 < value <= 100000:
+        raise ValueError("Zutatenmenge muss positiv sein (oder leer).")
+    return value
+
+
+class MealStore:
+    def __init__(self, path):
+        self.path = str(path)
+        self.today = date.today
+        # Bounded application events; no recipe contents or SQL parameters.
+        self._events = deque(maxlen=150)
+        self._event_lock = Lock()
+
+    def log(self, level, message):
+        with self._event_lock:
+            self._events.appendleft({"time": datetime.now(timezone.utc).isoformat(),
+                                     "level": level, "message": message})
+
+    def events(self):
+        with self._event_lock:
+            return list(self._events)
+
+    @contextmanager
+    def connect(self, write=False):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        db.execute("PRAGMA foreign_keys=ON")
+        try:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield db
+            db.commit()
+        except BaseException:
+            db.rollback()
+            raise
+        finally:
+            db.close()
+
+    def gui_initialized(self):
+        """Check the migration marker without creating or changing a database."""
+        path = Path(self.path)
+        if not path.is_file():
+            return False
+        db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
+        try:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
+                return False
+            return db.execute("SELECT 1 FROM meta WHERE key='gui_initialized' AND value='1'").fetchone() is not None
+        finally:
+            db.close()
+
+    def mark_gui_initialized(self):
+        with self.connect(True) as db:
+            db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES('gui_initialized','1')")
+        self.log("info", "Grafische Einrichtung aktiv. Bestehende Daten bleiben erhalten.")
+
+    def initialize(self, seed_demo=True, initial_people=None):
+        with self.connect(True) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS meta (
+                key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS recipe (
+                id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE,
+                categories TEXT NOT NULL, servings INTEGER NOT NULL DEFAULT 2,
+                ingredients TEXT NOT NULL DEFAULT '[]', instructions TEXT NOT NULL DEFAULT '',
+                url TEXT NOT NULL DEFAULT '', favorite INTEGER NOT NULL DEFAULT 0,
+                archived INTEGER NOT NULL DEFAULT 0, calories REAL, photo TEXT NOT NULL DEFAULT '')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS attendance (
+                day TEXT PRIMARY KEY, a INTEGER NOT NULL DEFAULT 1,
+                b INTEGER NOT NULL DEFAULT 1, note TEXT NOT NULL DEFAULT '')""")
+            # Slot-specific overrides inherit the old day-level settings when absent.
+            # Keeping the existing table preserves all historical attendance and notes.
+            db.execute("""CREATE TABLE IF NOT EXISTS meal_attendance (
+                day TEXT NOT NULL REFERENCES attendance(day) ON DELETE CASCADE,
+                slot TEXT NOT NULL CHECK(slot IN ('breakfast','lunch','dinner')),
+                a INTEGER CHECK(a IN (0,1)), b INTEGER CHECK(b IN (0,1)),
+                PRIMARY KEY(day,slot))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS meal (
+                day TEXT NOT NULL, slot TEXT NOT NULL,
+                recipe_id INTEGER REFERENCES recipe(id), note TEXT NOT NULL DEFAULT '',
+                locked INTEGER NOT NULL DEFAULT 0, portions INTEGER,
+                PRIMARY KEY(day,slot))""")
+            db.execute("CREATE INDEX IF NOT EXISTS meal_recipe ON meal(recipe_id,day)")
+            version = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
+            if version and version["value"] not in ("1", "2", "3", "4", "5"):
+                raise ValueError("Nicht unterstützte Datenbankversion.")
+            # Additive, transactional migration: preserve every existing meal and recipe.
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(meal)")}
+            if "kind" not in columns:
+                db.execute("ALTER TABLE meal ADD COLUMN kind TEXT NOT NULL DEFAULT 'meal' CHECK(kind IN ('meal','event'))")
+            if "title" not in columns:
+                db.execute("ALTER TABLE meal ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            if "event_type" not in columns:
+                db.execute("ALTER TABLE meal ADD COLUMN event_type TEXT NOT NULL DEFAULT ''")
+            db.execute("""CREATE TABLE IF NOT EXISTS meal_extra (
+                day TEXT NOT NULL, slot TEXT NOT NULL,
+                position INTEGER NOT NULL CHECK(position>=1),
+                recipe_id INTEGER NOT NULL REFERENCES recipe(id),
+                PRIMARY KEY(day,slot,position), UNIQUE(day,slot,recipe_id),
+                FOREIGN KEY(day,slot) REFERENCES meal(day,slot) ON DELETE CASCADE)""")
+            db.execute("CREATE INDEX IF NOT EXISTS meal_extra_recipe ON meal_extra(recipe_id,day)")
+            db.execute("""CREATE TABLE IF NOT EXISTS day_recipe (
+                day TEXT NOT NULL REFERENCES attendance(day) ON DELETE CASCADE,
+                recipe_id INTEGER NOT NULL REFERENCES recipe(id),
+                position INTEGER NOT NULL CHECK(position>=0),
+                shopping INTEGER NOT NULL DEFAULT 1 CHECK(shopping IN (0,1)),
+                portions INTEGER CHECK(portions BETWEEN 1 AND 20),
+                PRIMARY KEY(day,recipe_id), UNIQUE(day,position))""")
+            db.execute("CREATE INDEX IF NOT EXISTS day_recipe_recipe ON day_recipe(recipe_id,day)")
+            recipe_columns = {r["name"] for r in db.execute("PRAGMA table_info(recipe)")}
+            if "season_mode" not in recipe_columns:
+                db.execute("ALTER TABLE recipe ADD COLUMN season_mode TEXT NOT NULL DEFAULT 'auto'")
+            if "season_months" not in recipe_columns:
+                db.execute("ALTER TABLE recipe ADD COLUMN season_months TEXT NOT NULL DEFAULT '[]'")
+            db.execute("""CREATE TABLE IF NOT EXISTS person (
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, position INTEGER NOT NULL,
+                active INTEGER NOT NULL DEFAULT 1 CHECK(active IN (0,1)),
+                notify TEXT NOT NULL DEFAULT '')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS person_attendance (
+                day TEXT NOT NULL REFERENCES attendance(day) ON DELETE CASCADE,
+                slot TEXT NOT NULL CHECK(slot IN ('day','breakfast','lunch','dinner')),
+                person_id TEXT NOT NULL REFERENCES person(id),
+                home INTEGER NOT NULL CHECK(home IN (0,1)),
+                PRIMARY KEY(day,slot,person_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS shopping_product (
+                product_key TEXT PRIMARY KEY, category TEXT, stock INTEGER CHECK(stock IN (0,1)))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS shopping_week (
+                week TEXT NOT NULL, product_key TEXT NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('buy','available','done')),
+                PRIMARY KEY(week,product_key))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS day_reminder (
+                day TEXT PRIMARY KEY REFERENCES attendance(day) ON DELETE CASCADE,
+                time TEXT NOT NULL, days_before INTEGER NOT NULL, recipients TEXT NOT NULL,
+                revision TEXT NOT NULL, sent TEXT NOT NULL DEFAULT '[]', attempts TEXT NOT NULL DEFAULT '{}')""")
+            def column(table, name, definition):
+                if name not in {r["name"] for r in db.execute(f"PRAGMA table_info({table})")}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+            column("person", "packed_slots", "TEXT NOT NULL DEFAULT '[]'")
+            column("recipe", "details", "TEXT NOT NULL DEFAULT '{}'")
+            column("meal", "cook_portions", "INTEGER")
+            column("meal", "source_day", "TEXT")
+            column("meal", "source_slot", "TEXT")
+            column("shopping_product", "shop", "TEXT NOT NULL DEFAULT ''")
+            column("shopping_product", "display_name", "TEXT NOT NULL DEFAULT ''")
+            db.execute("""CREATE TABLE IF NOT EXISTS meal_participation(
+                day TEXT NOT NULL, slot TEXT NOT NULL, person_id TEXT NOT NULL REFERENCES person(id),
+                eats INTEGER NOT NULL CHECK(eats IN (0,1)), PRIMARY KEY(day,slot,person_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS recipe_rating(
+                recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
+                person_id TEXT NOT NULL REFERENCES person(id), rating INTEGER NOT NULL CHECK(rating BETWEEN 1 AND 5),
+                PRIMARY KEY(recipe_id,person_id))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS shopping_manual(
+                id TEXT PRIMARY KEY, week TEXT NOT NULL, name TEXT NOT NULL, quantity REAL, unit TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS product_alias(alias TEXT PRIMARY KEY, product_key TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS pantry(
+                product_key TEXT PRIMARY KEY, name TEXT NOT NULL, quantity REAL, unit TEXT NOT NULL DEFAULT '',
+                minimum REAL, status TEXT NOT NULL DEFAULT 'unknown', best_before TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS week_template(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, content TEXT NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS recurring_meal(
+                id TEXT PRIMARY KEY, weekday INTEGER NOT NULL, slot TEXT NOT NULL,
+                recipe_id INTEGER NOT NULL REFERENCES recipe(id) ON DELETE CASCADE, portions INTEGER,
+                start_day TEXT NOT NULL, interval_weeks INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS kitchen_timer(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, due REAL NOT NULL, recipients TEXT NOT NULL,
+                sent TEXT NOT NULL DEFAULT '[]', attempts TEXT NOT NULL DEFAULT '{}', state TEXT NOT NULL DEFAULT 'running')""")
+            column("recurring_meal", "auto", "INTEGER NOT NULL DEFAULT 1")
+            db.execute("""CREATE TABLE IF NOT EXISTS recurring_applied(
+                rule_id TEXT NOT NULL REFERENCES recurring_meal(id) ON DELETE CASCADE,
+                day TEXT NOT NULL, PRIMARY KEY(rule_id,day))""")
+            db.execute("CREATE INDEX IF NOT EXISTS meal_source ON meal(source_day,source_slot)")
+            if not version or version["value"] in ("1","2","3"):
+                for pos, k in enumerate(("a", "b")):
+                    old = db.execute("SELECT value FROM meta WHERE key=?", ("person_"+k,)).fetchone()
+                    db.execute("INSERT OR IGNORE INTO person(id,name,position) VALUES(?,?,?)",
+                               (k, old["value"] if old else "Person "+k.upper(), pos))
+                    db.execute(f"""INSERT OR IGNORE INTO person_attendance(day,slot,person_id,home)
+                        SELECT day,'day',?,{k} FROM attendance""", (k,))
+                    db.execute(f"""INSERT OR IGNORE INTO person_attendance(day,slot,person_id,home)
+                        SELECT day,slot,?,{k} FROM meal_attendance WHERE {k} IS NOT NULL""", (k,))
+            if not version:
+                db.execute("INSERT INTO meta VALUES('schema','5')")
+                if initial_people is not None:
+                    # Fresh households only: preserve every existing person on upgrade.
+                    if not 1 <= len(initial_people) <= MAX_PEOPLE:
+                        raise ValueError("Ungültige Personenanzahl.")
+                    db.execute("DELETE FROM person")
+                    for pos, name in enumerate(initial_people):
+                        name = clean(name, 60)
+                        if not name:
+                            raise ValueError("Bitte einen Namen eingeben.")
+                        pid = ("a", "b")[pos] if pos < 2 else "p_" + uuid.uuid4().hex[:12]
+                        db.execute("INSERT INTO person(id,name,position) VALUES(?,?,?)", (pid, name, pos))
+                if seed_demo:
+                    self.seed(db)
+            elif version["value"] != "5":
+                db.execute("UPDATE meta SET value='5' WHERE key='schema'")
+        self.log("info", "SQLite initialisiert; Schema 5 bereit.")
+
+    def seed(self, db):
+        start = parse_date(SEED_WEEK)
+        for i, row in enumerate(SEED):
+            day = (start + timedelta(days=i)).isoformat()
+            if i in DAY_NOTES:
+                db.execute("INSERT INTO attendance(day,note) VALUES(?,?)", (day, DAY_NOTES[i]))
+            for slot, name in zip(MEALS, row):
+                if not name:
+                    continue
+                rid = self.get_or_add(db, name, slot)
+                db.execute("INSERT INTO meal(day,slot,recipe_id) VALUES(?,?,?)", (day, slot, rid))
+
+    @staticmethod
+    def get_or_add(db, name, slot):
+        name = clean(name, 120)
+        if not name:
+            raise ValueError("Bitte einen Gerichtsnamen angeben.")
+        row = db.execute("SELECT id,categories FROM recipe WHERE name=?", (name,)).fetchone()
+        if row:
+            cats = json.loads(row["categories"])
+            if slot not in cats:
+                cats.append(slot)
+            db.execute("UPDATE recipe SET categories=?, archived=0 WHERE id=?", (json.dumps(cats), row["id"]))
+            return row["id"]
+        return db.execute("INSERT INTO recipe(name,categories) VALUES(?,?)", (name, json.dumps([slot]))).lastrowid
+
+    @staticmethod
+    def recipe_dict(row):
+        out = dict(row)
+        out["has_photo"] = bool(out.get("has_photo", False))
+        for k in ("categories", "ingredients", "season_months"):
+            out[k] = json.loads(out.get(k, "[]"))
+        for k in ("favorite", "archived"):
+            out[k] = bool(out[k])
+        out["details"] = {**DEFAULT_DETAILS, **json.loads(out.get("details", "{}"))}
+        out["effective_season"], out["season_detected"] = effective_season(out)
+        return out
+
+    @staticmethod
+    def require_recipe(db, rid):
+        rid = integer(rid, 1, 2147483647)
+        if not db.execute("SELECT 1 FROM recipe WHERE id=?", (rid,)).fetchone():
+            raise ValueError("Rezept nicht gefunden.")
+        return rid
+
+    def request(self, action, week, data):
+        if action == "diagnostics":
+            return self.diagnostics(boolean(data.get("check", False)))
+        label = ACTION_LABELS.get(action, "Unbekannte Aktion")
+        try:
+            result = self._request(action, week, data)
+        except (sqlite3.Error, OSError):
+            self.log("error", f"{label}: SQLite-/Dateifehler.")
+            raise
+        except (ValueError, TypeError, KeyError):
+            if action not in ("get", "photo"):
+                self.log("warning", f"{label}: ungültige Eingabe.")
+            raise
+        if action not in ("get", "photo"):
+            self.log("info", f"{label}: erfolgreich.")
+        return result
+
+    def diagnostics(self, check=False):
+        path = Path(self.path)
+        result = {"status": "error", "database": path.name, "sqlite_version": sqlite3.sqlite_version,
+                  "checked_at": datetime.now(timezone.utc).isoformat(), "sizes": {},
+                  "tables": [], "integrity": None}
+        try:
+            for label, suffix in (("database", ""), ("wal", "-wal"), ("shm", "-shm"), ("journal", "-journal")):
+                try:
+                    result["sizes"][label] = Path(str(path) + suffix).stat().st_size
+                except FileNotFoundError:
+                    result["sizes"][label] = None if not suffix else 0
+            # Open existing database only, read-only; never create a fresh database here.
+            db = sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+            try:
+                db.execute("BEGIN")
+                db.execute("SELECT 1").fetchone()
+                result["schema"] = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0]
+                result["journal_mode"] = db.execute("PRAGMA journal_mode").fetchone()[0]
+                result["page_size"] = db.execute("PRAGMA page_size").fetchone()[0]
+                result["page_count"] = db.execute("PRAGMA page_count").fetchone()[0]
+                result["free_pages"] = db.execute("PRAGMA freelist_count").fetchone()[0]
+                for table in ("recipe", "attendance", "meal_attendance", "meal", "meal_extra", "day_recipe", "person", "person_attendance", "shopping_product", "shopping_week", "day_reminder", "meal_participation", "recipe_rating", "shopping_manual", "product_alias", "pantry", "week_template", "recurring_meal", "recurring_applied", "kitchen_timer", "meta"):
+                    result["tables"].append({"name": table, "rows": db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]})
+                result["status"] = "ok"
+                if check:
+                    good = db.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+                    result["integrity"] = "ok" if good else "error"
+                    if not good:
+                        result["status"] = "error"
+                    self.log("info" if good else "error", "SQLite-Schnellprüfung: " + ("OK." if good else "Fehler erkannt."))
+            finally:
+                db.close()
+        except (sqlite3.Error, OSError, TypeError):
+            result["status"] = "error"
+            result["error"] = "Datenbank konnte nicht vollständig gelesen werden. Home-Assistant-Systemprotokoll prüfen."
+            self.log("error", "SQLite-Diagnose fehlgeschlagen.")
+            _LOGGER.warning("Essensplanung: SQLite-Diagnose fehlgeschlagen.", exc_info=True)
+        result["logs"] = self.events()
+        return result
+
+    def export_recipes(self, db, data):
+        ids = data.get("ids")
+        photos = boolean(data.get("photos", False))
+        if ids is not None:
+            if not isinstance(ids, list) or not ids or len(ids) > 500:
+                raise ValueError("Bitte 1 bis 500 Rezepte auswählen.")
+            ids = {self.require_recipe(db, rid) for rid in ids}
+        columns = "id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details"
+        if photos:
+            columns += ",photo"
+        recipes = []
+        where = "" if ids is None else " WHERE id IN (" + ",".join("?" for _ in ids) + ")"
+        for row in db.execute(f"SELECT {columns} FROM recipe{where} ORDER BY name COLLATE NOCASE", tuple(ids or ())):
+            r = self.recipe_dict(row)
+            r.pop("id")
+            r.pop("has_photo")
+            r.pop("effective_season", None)
+            r.pop("season_detected", None)
+            recipes.append(r)
+        return {"recipes": recipes}
+
+    def import_recipes(self, db, data):
+        recipes = data["recipes"]
+        replace = boolean(data.get("replace", False))
+        if not isinstance(recipes, list) or not 1 <= len(recipes) <= 500:
+            raise ValueError("Bitte 1 bis 500 Rezepte pro Importdatei.")
+        seen = set()
+        saved = skipped = 0
+        for r in recipes:
+            if not isinstance(r, dict):
+                raise ValueError("Ungültiges Rezeptobjekt.")
+            name = clean(r["name"], 120)
+            if not name or name.casefold() in seen:
+                raise ValueError("Leerer oder doppelter Rezeptname in der Importdatei.")
+            seen.add(name.casefold())
+            existing = db.execute("SELECT id FROM recipe WHERE name=?", (name,)).fetchone()
+            if existing and not replace:
+                skipped += 1
+                continue
+            # IDs from external data never determine the target; existing names retain their IDs.
+            accepted = ("name", "categories", "servings", "calories", "ingredients", "instructions", "url", "favorite", "photo", "archived", "season_mode", "season_months", "details")
+            values = {k: r[k] for k in accepted if k in r}
+            if existing:
+                values["id"] = existing["id"]
+            self.save_recipe(db, values)
+            saved += 1
+        return f"{saved} Rezept(e) importiert, {skipped} vorhandene übersprungen."
+
+    def _request(self, action, week, data):
+        start = parse_date(week)
+        if start.weekday() != 0:
+            raise ValueError("Wochenbeginn muss ein Montag sein.")
+        end = start + timedelta(days=6)
+        # Auto recurrence is an explicit opt-in on each rule; do not alter past weeks.
+        today=self.today()
+        if action=="get" and end>=today:
+            with self.connect(True) as db:
+                recurring_count=self.apply_recurring(db,start,auto=True)
+            if recurring_count:
+                self.log("info",f"{recurring_count} wiederkehrende Mahlzeit(en) automatisch eingeplant.")
+        with self.connect(action not in ("get", "photo", "export_recipes")) as db:
+            if action == "export_recipes":
+                return self.export_recipes(db, data)
+            if action == "photo":
+                rid = self.require_recipe(db, data["id"])
+                return {"photo": db.execute("SELECT photo FROM recipe WHERE id=?", (rid,)).fetchone()["photo"]}
+            notice = ""
+            if action in ("attendance", "day_note", "meal"):
+                day = parse_date(data["day"])
+                if not start <= day <= end:
+                    raise ValueError("Tag liegt außerhalb der geöffneten Woche.")
+                day = day.isoformat()
+                if action == "attendance":
+                    person = self.require_person(db, data["person"])
+                    slot = data.get("slot")
+                    if slot is not None and slot not in MEALS:
+                        raise ValueError("Unbekannte Mahlzeit.")
+                    home = boolean(data["home"])
+                    db.execute("INSERT OR IGNORE INTO attendance(day) VALUES(?)", (day,))
+                    if slot is None:
+                        db.execute("DELETE FROM person_attendance WHERE day=? AND person_id=?", (day, person))
+                    self.set_presence(db, day, slot or "day", person, home)
+                elif action == "day_note":
+                    db.execute("INSERT OR IGNORE INTO attendance(day) VALUES(?)", (day,))
+                    db.execute("UPDATE attendance SET note=? WHERE day=?", (clean(data.get("note", ""), 500), day))
+                    if "recipes" in data:
+                        self.save_day_recipes(db, day, data["recipes"])
+                    if "reminder" in data:
+                        self.save_reminder(db, day, data["reminder"])
+                else:
+                    self.save_meal(db, day, data)
+            elif action == "attendance_import":
+                notice = self.import_attendance(db, data)
+            elif action == "move":
+                self.move_meal(db, start, end, data)
+            elif action == "recipe":
+                self.save_recipe(db, data)
+            elif action == "import_recipes":
+                notice = self.import_recipes(db, data)
+            elif action == "delete_recipe":
+                notice = self.delete_recipe(db, data)
+            elif action == "shopping_item":
+                self.save_shopping_item(db, start.isoformat(), data)
+            elif action == "shopping_product":
+                self.save_shopping_product(db, data)
+            elif action == "shopping_manual":
+                self.manual_product(db, start.isoformat(), data)
+            elif action == "pantry":
+                self.save_pantry(db, data)
+            elif action == "recipe_rating":
+                self.rate_recipe(db,data)
+            elif action == "duplicate_recipe":
+                notice = self.duplicate_recipe(db,data)
+            elif action == "template":
+                notice = self.template_action(db,start,data)
+            elif action == "recurring":
+                notice = self.recurring_action(db,start,data)
+            elif action == "kitchen_timer":
+                self.timer_action(db,data)
+            elif action == "archive":
+                rid = self.require_recipe(db, data["id"])
+                db.execute("UPDATE recipe SET archived=? WHERE id=?", (boolean(data["archived"]), rid))
+            elif action == "generate":
+                notice = self.generate(db, start, data)
+            elif action == "settings":
+                self.save_settings(db, data)
+            elif action != "get":
+                raise ValueError("Unbekannte Aktion.")
+            return self.snapshot(db, start, notice)
+
+    @staticmethod
+    def people(db, active_only=False):
+        where = " WHERE active=1" if active_only else ""
+        return [{**dict(r), "active": bool(r["active"]), "packed_slots": json.loads(r["packed_slots"])} for r in db.execute(
+            "SELECT id,name,position,active,notify,packed_slots FROM person" + where + " ORDER BY position,id")]
+
+    @staticmethod
+    def require_person(db, person, active=True):
+        if not isinstance(person, str) or not db.execute("SELECT 1 FROM person WHERE id=?" + (" AND active=1" if active else ""), (person,)).fetchone():
+            raise ValueError("Unbekannte oder deaktivierte Person.")
+        return person
+
+    @staticmethod
+    def set_presence(db, day, slot, person, home):
+        db.execute("""INSERT INTO person_attendance(day,slot,person_id,home) VALUES(?,?,?,?)
+            ON CONFLICT(day,slot,person_id) DO UPDATE SET home=excluded.home""", (day, slot, person, home))
+
+    def settings(self, db):
+        people = self.people(db)
+        values = {f"person_{p['id']}": p["name"] for p in people if p["id"] in ("a", "b")}
+        values["people"] = people
+        return values
+
+    def save_settings(self, db, data):
+        if "people" not in data:
+            # Backward compatibility with the earlier two-person settings payload.
+            for k in ("a", "b"):
+                if "person_"+k in data:
+                    name = clean(data["person_"+k], 60) or "Person "+k.upper()
+                    db.execute("UPDATE person SET name=? WHERE id=?", (name,k))
+            return
+        people = data["people"]
+        if not isinstance(people, list) or not 1 <= len(people) <= 100:
+            raise ValueError("Ungültige Personenliste.")
+        seen = set()
+        current = {p["id"] for p in self.people(db)}
+        active = 0
+        for pos, p in enumerate(people):
+            if not isinstance(p, dict):
+                raise ValueError("Ungültige Person.")
+            pid = p.get("id")
+            if pid is not None:
+                self.require_person(db, pid, active=False)
+                if pid in seen:
+                    raise ValueError("Doppelte Person.")
+                seen.add(pid)
+            else:
+                pid = "p_" + uuid.uuid4().hex[:12]
+            name = clean(p["name"], 60)
+            if not name:
+                raise ValueError("Bitte einen Namen eingeben.")
+            notify = clean(p.get("notify", ""), 120)
+            if notify.startswith("notify."):
+                notify = notify[7:]
+            if notify and not re.fullmatch(r"mobile_app_[a-z0-9_]+", notify):
+                raise ValueError("Nur notify.mobile_app_… ist als Handy-Dienst erlaubt.")
+            enabled = boolean(p.get("active", True))
+            active += enabled
+            packed = p.get("packed_slots")
+            if packed is None:
+                old = db.execute("SELECT packed_slots FROM person WHERE id=?", (pid,)).fetchone()
+                packed = json.loads(old[0]) if old else []
+            if not isinstance(packed,list) or any(t not in MEALS for t in packed):
+                raise ValueError("Ungültige automatische Essensportionen.")
+            db.execute("""INSERT INTO person(id,name,position,active,notify,packed_slots) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET name=excluded.name,position=excluded.position,
+                active=excluded.active,notify=excluded.notify,packed_slots=excluded.packed_slots""", (pid, name, pos, enabled, notify, json.dumps([t for t in MEALS if t in packed])))
+        if current - seen:
+            raise ValueError("Personen bitte deaktivieren statt entfernen.")
+        if not 1 <= active <= MAX_PEOPLE:
+            raise ValueError(f"Mindestens eine und maximal {MAX_PEOPLE} aktive Personen sind möglich.")
+
+    def import_attendance(self, db, data):
+        """Apply a multi-week roster to one person only, atomically."""
+        person = self.require_person(db, data.get("person"))
+        days = data.get("days")
+        if not isinstance(days, list) or not 1 <= len(days) <= 90:
+            raise ValueError("Bitte 1 bis 90 Tage pro Anwesenheitsimport.")
+        seen = set()
+        changes = []
+        for entry in days:
+            if not isinstance(entry, dict):
+                raise ValueError("Ungültiger Dienstplantag.")
+            day = parse_date(entry.get("date")).isoformat()
+            if day in seen:
+                raise ValueError("Doppeltes Datum im Dienstplan.")
+            seen.add(day)
+            slots = [(slot, boolean(entry[slot])) for slot in MEALS if slot in entry]
+            if not slots:
+                raise ValueError("Je Datum mindestens eine Mahlzeit festlegen.")
+            changes.extend((day, slot, home) for slot, home in slots)
+        # Import dates need not belong to the currently opened week. The other
+        # person, existing notes, preparation recipes and planned meals remain untouched.
+        db.executemany("INSERT OR IGNORE INTO attendance(day) VALUES(?)", [(day,) for day in seen])
+        for day, slot, home in changes:
+            self.set_presence(db, day, slot, person, home)
+        return f"Anwesenheit für {len(seen)} Tag(e) übernommen ({len(changes)} Mahlzeiten)."
+
+    @staticmethod
+    def save_shopping_item(db, week, data):
+        key = clean(data["key"], 250)
+        status = data.get("status")
+        if not key or status not in ("buy", "available", "done", "default"):
+            raise ValueError("Ungültiger Einkaufsstatus.")
+        if status == "default":
+            db.execute("DELETE FROM shopping_week WHERE week=? AND product_key=?", (week,key))
+        else:
+            db.execute("""INSERT INTO shopping_week(week,product_key,status) VALUES(?,?,?)
+                ON CONFLICT(week,product_key) DO UPDATE SET status=excluded.status""", (week,key,status))
+
+    @staticmethod
+    def save_shopping_product(db, data):
+        key = clean(data["key"],250)
+        category = data.get("category")
+        if not key or (category is not None and category not in SHOP_CATEGORIES):
+            raise ValueError("Ungültige Produktkategorie.")
+        stock = data.get("stock")
+        if stock is not None:
+            stock = boolean(stock)
+        db.execute("""INSERT INTO shopping_product(product_key,category,stock) VALUES(?,?,?)
+            ON CONFLICT(product_key) DO UPDATE SET category=excluded.category,stock=excluded.stock""", (key,category,stock))
+        if "shop" in data or "display_name" in data:
+            row=db.execute("SELECT shop,display_name FROM shopping_product WHERE product_key=?", (key,)).fetchone()
+            db.execute("UPDATE shopping_product SET shop=?,display_name=? WHERE product_key=?",(
+                clean(data.get("shop",row["shop"]),100),clean(data.get("display_name",row["display_name"]),120),key))
+        if "aliases" in data:
+            aliases=data["aliases"]
+            if not isinstance(aliases,list) or len(aliases)>40:
+                raise ValueError("Maximal 40 Synonyme.")
+            db.execute("DELETE FROM product_alias WHERE product_key=?", (key,))
+            for raw in aliases:
+                alias=product_identity(clean(raw,120))[0]
+                if not alias or alias==key:
+                    continue
+                if db.execute("SELECT 1 FROM product_alias WHERE alias=?", (alias,)).fetchone() or db.execute("SELECT 1 FROM product_alias WHERE product_key=?", (alias,)).fetchone() or db.execute("SELECT 1 FROM product_alias WHERE alias=?", (key,)).fetchone():
+                    raise ValueError("Synonym bereits zugeordnet oder verkettet.")
+                if db.execute("SELECT 1 FROM pantry WHERE product_key=?", (alias,)).fetchone():
+                    raise ValueError("Für dieses Synonym besteht ein eigener Vorrat. Bestand zuerst im Vorräte-Tab zusammenführen.")
+                db.execute("INSERT INTO product_alias VALUES(?,?)",(alias,key))
+        # A stock-setting change shouldn't silently override an explicit purchased status.
+        if data.get("week") is not None:
+            week = parse_date(data["week"]).isoformat()
+            if parse_date(week).weekday() != 0:
+                raise ValueError("Ungültige Woche.")
+            db.execute("DELETE FROM shopping_week WHERE week=? AND product_key=? AND status!='done'", (week,key))
+
+    @staticmethod
+    def reminder_dict(r):
+        return {"enabled": True, "time": r["time"], "days_before": r["days_before"],
+                "recipients": json.loads(r["recipients"]), "sent": json.loads(r["sent"])}
+
+    def save_reminder(self, db, day, reminder):
+        if reminder is None:
+            db.execute("DELETE FROM day_reminder WHERE day=?", (day,))
+            return
+        if not isinstance(reminder, dict):
+            raise ValueError("Ungültige Erinnerung.")
+        if not boolean(reminder.get("enabled", True)):
+            db.execute("DELETE FROM day_reminder WHERE day=?", (day,))
+            return
+        clock = reminder.get("time", "18:00")
+        if not isinstance(clock, str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", clock):
+            raise ValueError("Erinnerungszeit muss HH:MM sein.")
+        offset = integer(reminder.get("days_before", 1),0,7)
+        recipients = reminder.get("recipients", [])
+        if not isinstance(recipients,list) or not 1<=len(recipients)<=MAX_PEOPLE:
+            raise ValueError("Bitte mindestens einen Empfänger auswählen.")
+        recipients = sorted(set(self.require_person(db,p) for p in recipients))
+        for pid in recipients:
+            if not db.execute("SELECT notify FROM person WHERE id=?", (pid,)).fetchone()["notify"]:
+                raise ValueError("Bitte für jeden Empfänger zuerst den Handy-Benachrichtigungsdienst in den Einstellungen hinterlegen.")
+        existing = db.execute("SELECT * FROM day_reminder WHERE day=?", (day,)).fetchone()
+        sent, attempts = [], {}
+        if existing and existing["time"] == clock and existing["days_before"] == offset:
+            if json.loads(existing["recipients"]) == recipients:
+                return
+            sent = [p for p in json.loads(existing["sent"]) if p in recipients]
+            attempts = {p:t for p,t in json.loads(existing["attempts"]).items() if p in recipients}
+        db.execute("""INSERT INTO day_reminder(day,time,days_before,recipients,revision,sent,attempts) VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(day) DO UPDATE SET time=excluded.time,days_before=excluded.days_before,
+            recipients=excluded.recipients,revision=excluded.revision,sent=excluded.sent,attempts=excluded.attempts""",
+            (day,clock,offset,json.dumps(recipients),uuid.uuid4().hex,json.dumps(sent),json.dumps(attempts)))
+
+    def collect_due_reminders(self, now):
+        """Claim due deliveries with persistent 10-minute retry throttling.
+        now is an aware datetime in Home Assistant's local time zone.
+        """
+        today = now.date()
+        tasks = []
+        with self.connect(True) as db:
+            rows = db.execute("""SELECT r.*,a.note FROM day_reminder r JOIN attendance a ON a.day=r.day
+                WHERE r.day BETWEEN ? AND ?""", (today.isoformat(),(today+timedelta(days=7)).isoformat())).fetchall()
+            persons = {p["id"]:p for p in self.people(db,active_only=True)}
+            for r in rows:
+                due = datetime.combine(parse_date(r["day"])-timedelta(days=r["days_before"]),
+                                       datetime.strptime(r["time"], "%H:%M").time())
+                if now.replace(tzinfo=None)<due:
+                    continue
+                sent = set(json.loads(r["sent"]))
+                attempts = json.loads(r["attempts"])
+                names = [x["name"] for x in db.execute("""SELECT recipe.name FROM day_recipe
+                    JOIN recipe ON recipe.id=day_recipe.recipe_id WHERE day_recipe.day=? ORDER BY day_recipe.position""", (r["day"],))]
+                message = r["note"].strip() or "Tagesnotiz"
+                if names:
+                    message += " · " + ", ".join(names)
+                message = f"{parse_date(r['day']).strftime('%d.%m.%Y')}: {message}"[:1000]
+                claimed = False
+                for pid in json.loads(r["recipients"]):
+                    person = persons.get(pid)
+                    if pid in sent or not person or not person["notify"]:
+                        continue
+                    if now.timestamp()-attempts.get(pid,0)<600:
+                        continue
+                    attempts[pid] = now.timestamp()
+                    claimed = True
+                    tasks.append({"day":r["day"],"revision":r["revision"],"person":pid,
+                                  "service":person["notify"],"message":message})
+                if claimed:
+                    db.execute("UPDATE day_reminder SET attempts=? WHERE day=?", (json.dumps(attempts),r["day"]))
+        return tasks
+
+    def mark_reminder_sent(self, day, revision, pid):
+        with self.connect(True) as db:
+            row = db.execute("SELECT sent FROM day_reminder WHERE day=? AND revision=?", (day,revision)).fetchone()
+            if row:
+                sent = set(json.loads(row["sent"]))
+                sent.add(pid)
+                db.execute("UPDATE day_reminder SET sent=? WHERE day=? AND revision=?", (json.dumps(sorted(sent)),day,revision))
+        self.log("info", "Mobile Tagesnotiz-Erinnerung übergeben.")
+
+    def delete_recipe(self, db, data):
+        rid = self.require_recipe(db, data["id"])
+        force = boolean(data.get("force",False))
+        name = db.execute("SELECT name FROM recipe WHERE id=?", (rid,)).fetchone()["name"]
+        links = db.execute(f"WITH planned AS ({PLANNED_RECIPES}) SELECT day,slot FROM planned WHERE recipe_id=?", (rid,)).fetchall()
+        note_count = db.execute("SELECT COUNT(*) FROM day_recipe WHERE recipe_id=?", (rid,)).fetchone()[0]
+        if any(db.execute("SELECT 1 FROM meal WHERE (day=? AND slot=? AND source_day IS NOT NULL) OR (source_day=? AND source_slot=?)", (l["day"],l["slot"],l["day"],l["slot"])).fetchone() for l in links):
+            raise ValueError("Zuerst Resteverknüpfungen zu diesem Rezept lösen.")
+        if (links or note_count) and not force:
+            raise ValueError(f"Rezept ist {len(links)}-mal im Wochenplan und {note_count}-mal in Tagesnotizen verknüpft. Archivieren oder Löschen ausdrücklich bestätigen.")
+        for link in links:
+            day,slot = link["day"],link["slot"]
+            m = self.read_meals(db,day,day)[(day,slot)]
+            ids = [r for r in m["recipe_ids"] if r!=rid]
+            # Do not destroy the whole historical meal when removing the final link.
+            title = m["title"] or (name if not ids else "")
+            self.save_meal(db,day,{**m,"slot":slot,"recipe_ids":ids,"title":title,"cook_portions":m["cook_portions"] if ids else None})
+        db.execute("DELETE FROM day_recipe WHERE recipe_id=?", (rid,))
+        for t in db.execute("SELECT id,content FROM week_template").fetchall():
+            rows=json.loads(t["content"])
+            kept=[m for m in rows if rid not in m["recipe_ids"]]
+            if len(kept)!=len(rows):
+                db.execute("UPDATE week_template SET content=? WHERE id=?",(json.dumps(kept,ensure_ascii=False),t["id"]))
+        db.execute("DELETE FROM recipe WHERE id=?", (rid,))
+        return "Rezept gelöscht. Bestehende Mahlzeiten/Notizen als Planung erhalten."
+
+    def save_day_recipes(self, db, day, recipes):
+        if not isinstance(recipes, list) or len(recipes) > MAX_MEAL_RECIPES:
+            raise ValueError(f"Maximal {MAX_MEAL_RECIPES} Rezepte je Tagesnotiz.")
+        seen = set()
+        values = []
+        for i, item in enumerate(recipes):
+            if not isinstance(item, dict):
+                raise ValueError("Ungültige Rezeptverknüpfung.")
+            rid = self.require_recipe(db, item["recipe_id"])
+            if rid in seen:
+                raise ValueError("Ein Rezept darf je Tagesnotiz nur einmal vorkommen.")
+            seen.add(rid)
+            shopping = boolean(item.get("shopping", True))
+            portions = item.get("portions")
+            if portions is not None:
+                portions = integer(portions, 1, 20)
+            values.append((day, rid, i, shopping, portions))
+        db.execute("DELETE FROM day_recipe WHERE day=?", (day,))
+        db.executemany("INSERT INTO day_recipe(day,recipe_id,position,shopping,portions) VALUES(?,?,?,?,?)", values)
+
+    @staticmethod
+    def empty_meal():
+        return {"recipe_id": None, "recipe_ids": [], "note": "", "locked": False,
+                "portions": None, "kind": "meal", "title": "", "event_type": "", "cook_portions": None, "source_day": None, "source_slot": None}
+
+    @staticmethod
+    def meal_filled(m):
+        return bool(m.get("recipe_ids") or m.get("title") or m.get("note") or m.get("kind") == "event")
+
+    def read_meals(self, db, first, last):
+        rows = {}
+        for r in db.execute("SELECT * FROM meal WHERE day BETWEEN ? AND ?", (first, last)):
+            m = {k: r[k] for k in ("recipe_id", "note", "locked", "portions", "kind", "title", "event_type", "cook_portions", "source_day", "source_slot")}
+            m["locked"] = bool(m["locked"])
+            m["recipe_ids"] = [m["recipe_id"]] if m["recipe_id"] is not None else []
+            rows[(r["day"], r["slot"])] = m
+        for r in db.execute("SELECT * FROM meal_extra WHERE day BETWEEN ? AND ? ORDER BY day,slot,position", (first, last)):
+            rows[(r["day"], r["slot"])]["recipe_ids"].append(r["recipe_id"])
+        return rows
+
+    def save_meal(self, db, day, data):
+        slot = data["slot"]
+        if slot not in MEALS:
+            raise ValueError("Unbekannte Mahlzeit.")
+        kind = data.get("kind", "meal")
+        if kind not in ("meal", "event"):
+            raise ValueError("Unbekannter Mahlzeitentyp.")
+        title = clean(data.get("title", ""), 120)
+        event_type = data.get("event_type", "")
+        raw_ids = data.get("recipe_ids", [data["recipe_id"]] if data.get("recipe_id") is not None else [])
+        if not isinstance(raw_ids, list) or len(raw_ids) > MAX_MEAL_RECIPES:
+            raise ValueError(f"Maximal {MAX_MEAL_RECIPES} Rezepte je Mahlzeit.")
+        name = clean(data.get("new_name", ""), 120)
+        note = clean(data.get("note", ""), 500)
+        locked = boolean(data.get("locked", False))
+        portions = data.get("portions")
+        if kind == "event":
+            if not title:
+                raise ValueError("Platzhalter braucht einen Titel.")
+            if raw_ids or name or portions is not None:
+                raise ValueError("Ein Platzhalter darf keine Rezepte oder Portionen enthalten.")
+            if not event_type:
+                event_type = "other"
+            if event_type not in EVENT_TYPES:
+                raise ValueError("Unbekannte Ereigniskategorie.")
+            ids = []
+        else:
+            event_type = ""
+            # Old clients used new_name as a replacement; the multi-recipe editor appends it.
+            if name and "recipe_ids" not in data:
+                raw_ids = []
+            ids = [self.require_recipe(db, rid) for rid in raw_ids]
+            if len(set(ids)) != len(ids):
+                raise ValueError("Ein Rezept darf je Mahlzeit nur einmal vorkommen.")
+            if name:
+                rid = self.get_or_add(db, name, slot)
+                if rid not in ids:
+                    ids.append(rid)
+            if len(ids) > MAX_MEAL_RECIPES:
+                raise ValueError(f"Maximal {MAX_MEAL_RECIPES} Rezepte je Mahlzeit.")
+            if portions is not None:
+                portions = integer(portions, 1, 20)
+        cook = data.get("cook_portions")
+        source_day, source_slot = data.get("source_day"), data.get("source_slot")
+        if cook is not None:
+            cook = integer(cook,1,100)
+        if source_day:
+            source_day = parse_date(source_day).isoformat()
+            if source_slot not in MEALS or (source_day,MEALS.index(source_slot)) >= (day,MEALS.index(slot)):
+                raise ValueError("Reste müssen aus einer früheren Mahlzeit stammen.")
+            if (parse_date(day)-parse_date(source_day)).days > 7:
+                raise ValueError("Reste-Verknüpfung maximal sieben Tage zurück; Lagerfähigkeit selbst prüfen.")
+            source = self.read_meals(db,source_day,source_day).get((source_day,source_slot))
+            if not source or not source["recipe_ids"] or source["kind"]!="meal" or source["source_day"]:
+                raise ValueError("Ursprungsmahlzeit fehlt oder ist selbst ein Rest.")
+            if kind!="meal" or cook is not None:
+                raise ValueError("Restemahlzeit darf keine neue Kochmenge haben.")
+            ids = source["recipe_ids"]
+        else:
+            source_day = source_slot = None
+        if cook is not None and (not ids or kind!="meal"):
+            raise ValueError("Kochmenge benötigt ein Rezept.")
+        old = self.read_meals(db,day,day).get((day,slot),self.empty_meal())
+        if db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?", (day,slot)).fetchone():
+            if ids!=old["recipe_ids"] or kind!="meal" or source_day:
+                raise ValueError("Zuerst die verknüpften Restemahlzeiten lösen.")
+        if "participation" in data:
+            participation = data["participation"]
+            if not isinstance(participation,dict):
+                raise ValueError("Ungültige Essens-Teilnahme.")
+            db.execute("DELETE FROM meal_participation WHERE day=? AND slot=?", (day,slot))
+            for person,eats in participation.items():
+                self.require_person(db,person)
+                if eats is not None:
+                    db.execute("INSERT INTO meal_participation VALUES(?,?,?,?)",(day,slot,person,boolean(eats)))
+        if not ids and not title and not note and not locked and portions is None and cook is None and kind != "event":
+            db.execute("DELETE FROM meal WHERE day=? AND slot=?", (day, slot))
+        else:
+            db.execute("""INSERT INTO meal(day,slot,recipe_id,note,locked,portions,kind,title,event_type,cook_portions,source_day,source_slot)
+                VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(day,slot) DO UPDATE SET
+                recipe_id=excluded.recipe_id,note=excluded.note,locked=excluded.locked,portions=excluded.portions,
+                kind=excluded.kind,title=excluded.title,event_type=excluded.event_type,cook_portions=excluded.cook_portions,source_day=excluded.source_day,source_slot=excluded.source_slot""",
+                (day, slot, ids[0] if ids else None, note, locked, portions, kind, title, event_type, cook, source_day, source_slot))
+            db.execute("DELETE FROM meal_extra WHERE day=? AND slot=?", (day, slot))
+            db.executemany("INSERT INTO meal_extra(day,slot,position,recipe_id) VALUES(?,?,?,?)",
+                           [(day, slot, i, rid) for i, rid in enumerate(ids[1:], 1)])
+
+    def move_meal(self, db, start, end, data):
+        """Atomically move/swap whole meals, including titles, events and all recipes."""
+        day1, day2 = parse_date(data["from_day"]), parse_date(data["to_day"])
+        slot1, slot2 = data["from_slot"], data["to_slot"]
+        if not (start <= day1 <= end and start <= day2 <= end and slot1 in MEALS and slot2 in MEALS):
+            raise ValueError("Nur Zellen der geöffneten Woche sind erlaubt.")
+        a, b = (day1.isoformat(), slot1), (day2.isoformat(), slot2)
+        if a == b:
+            return
+        rows = self.read_meals(db, min(a[0], b[0]), max(a[0], b[0]))
+        ra, rb = rows.get(a, self.empty_meal()), rows.get(b, self.empty_meal())
+        if any(m["source_day"] for m in (ra,rb)) or any(db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?",x).fetchone() for x in (a,b)):
+            raise ValueError("Verknüpfte Restemahlzeiten bitte vor dem Verschieben lösen.")
+        if ra["locked"] or rb["locked"]:
+            raise ValueError("Fixierte Mahlzeiten können nicht verschoben werden.")
+        if not self.meal_filled(ra):
+            raise ValueError("Keine Mahlzeit zum Verschieben vorhanden.")
+        if slot1 != slot2:
+            for source, target in ((ra, b), (rb, a)):
+                for rid in source["recipe_ids"]:
+                    cats = json.loads(db.execute("SELECT categories FROM recipe WHERE id=?", (rid,)).fetchone()["categories"])
+                    if target[1] not in cats:
+                        raise ValueError("Mindestens ein Rezept passt nicht in die Zielkategorie.")
+        for source, target in ((ra, b), (rb, a)):
+            self.save_meal(db, target[0], {**source, "slot": target[1]})
+
+    def save_recipe(self, db, data):
+        rid = data.get("id")
+        name = clean(data["name"], 120)
+        if not name:
+            raise ValueError("Gericht braucht einen Namen.")
+        cats = data["categories"]
+        if not isinstance(cats, list) or not cats or any(c not in MEALS for c in cats):
+            raise ValueError("Mindestens eine Mahlzeit-Kategorie auswählen.")
+        cats = [m for m in MEALS if m in cats]
+        ingredients = data.get("ingredients", [])
+        if not isinstance(ingredients, list) or len(ingredients) > 100:
+            raise ValueError("Maximal 100 Zutaten.")
+        cleaned = []
+        for ing in ingredients:
+            n = clean(ing["name"], 120)
+            if not n:
+                raise ValueError("Zutat braucht einen Namen.")
+            cleaned.append({"name": n, "amount": amount(ing.get("amount")), "unit": clean(ing.get("unit", ""), 30)})
+        url = clean(data.get("url", ""), 2000)
+        if url and not url.startswith(("https://", "http://")):
+            raise ValueError("Rezeptlink muss mit https:// oder http:// beginnen.")
+        calories = data.get("calories")
+        if calories is not None:
+            if isinstance(calories, bool) or not isinstance(calories, (int, float)) or not math.isfinite(calories) or not 0 <= calories <= 10000:
+                raise ValueError("kcal pro Portion müssen zwischen 0 und 10000 liegen.")
+        photo = data.get("photo")
+        if photo is not None:
+            if not isinstance(photo, str) or len(photo) > 2500000:
+                raise ValueError("Rezeptfoto ist zu groß.")
+            if photo:
+                if not photo.startswith("data:image/jpeg;base64,"):
+                    raise ValueError("Rezeptfoto muss als JPEG gespeichert werden.")
+                try:
+                    raw = base64.b64decode(photo.split(",", 1)[1], validate=True)
+                except (ValueError, binascii.Error):
+                    raise ValueError("Ungültiges Rezeptfoto.") from None
+                if not raw.startswith(b"\xff\xd8\xff"):
+                    raise ValueError("Ungültiges JPEG-Foto.")
+        values = (name, json.dumps(cats), integer(data.get("servings", 2), 1, 20),
+                  json.dumps(cleaned, ensure_ascii=False), clean(data.get("instructions", ""), 16000),
+                  url, boolean(data.get("favorite", False)), calories)
+        duplicate = db.execute("SELECT id FROM recipe WHERE name=?", (name,)).fetchone()
+        if duplicate and duplicate["id"] != rid:
+            raise ValueError("Es gibt bereits ein Gericht mit diesem Namen.")
+        if rid is None:
+            rid = db.execute("INSERT INTO recipe(name,categories,servings,ingredients,instructions,url,favorite,calories) VALUES(?,?,?,?,?,?,?,?)", values).lastrowid
+        else:
+            rid = self.require_recipe(db, rid)
+            db.execute("UPDATE recipe SET name=?,categories=?,servings=?,ingredients=?,instructions=?,url=?,favorite=?,calories=? WHERE id=?", (*values, rid))
+        if photo is not None:
+            db.execute("UPDATE recipe SET photo=? WHERE id=?", (photo, rid))
+        if "archived" in data:
+            db.execute("UPDATE recipe SET archived=? WHERE id=?", (boolean(data["archived"]), rid))
+        if "season_mode" in data or "season_months" in data:
+            current = db.execute("SELECT season_mode,season_months FROM recipe WHERE id=?", (rid,)).fetchone()
+            mode = data.get("season_mode", current["season_mode"])
+            months = data.get("season_months", json.loads(current["season_months"]))
+            if mode not in ("auto", "all", "prefer", "only") or not isinstance(months,list) or len(months)>12:
+                raise ValueError("Ungültige Saison-Einstellung.")
+            months = sorted(set(integer(m,1,12) for m in months))
+            if mode in ("prefer","only") and not months:
+                raise ValueError("Bitte mindestens einen Saisonmonat auswählen.")
+            db.execute("UPDATE recipe SET season_mode=?,season_months=? WHERE id=?", (mode,json.dumps(months),rid))
+        if "details" in data:
+            details = data["details"]
+            if not isinstance(details,dict):
+                raise ValueError("Ungültige Rezeptdetails.")
+            current = json.loads(db.execute("SELECT details FROM recipe WHERE id=?", (rid,)).fetchone()[0])
+            updated = {**DEFAULT_DETAILS, **current}
+            for key in ("prep_minutes","cook_minutes","rest_minutes"):
+                if key in details:
+                    updated[key] = None if details[key] is None else integer(details[key],0,10080)
+            for key in ("tags","tools","cookbooks"):
+                if key in details:
+                    vals = details[key]
+                    if not isinstance(vals,list) or len(vals)>30:
+                        raise ValueError("Maximal 30 Schlagwörter je Gruppe.")
+                    updated[key] = list(dict.fromkeys(clean(x,60) for x in vals if clean(x,60)))
+            db.execute("UPDATE recipe SET details=? WHERE id=?", (json.dumps(updated,ensure_ascii=False),rid))
+        return rid
+
+    def presence(self, db, day):
+        result = db.execute("SELECT note FROM attendance WHERE day=?", (day,)).fetchone()
+        persons = self.people(db, active_only=True)
+        people = [p["id"] for p in persons]
+        values = {(r["slot"], r["person_id"]): bool(r["home"]) for r in db.execute(
+            "SELECT slot,person_id,home FROM person_attendance WHERE day=?", (day,))}
+        attendance = {slot: {p: values.get((slot,p), values.get(("day",p), True)) for p in people} for slot in MEALS}
+        overrides = {(r["slot"],r["person_id"]):bool(r["eats"]) for r in db.execute("SELECT slot,person_id,eats FROM meal_participation WHERE day=?", (day,))}
+        participation = {slot:{p["id"]:overrides.get((slot,p["id"]),attendance[slot][p["id"]] or slot in p["packed_slots"]) for p in persons} for slot in MEALS}
+        explicit = {slot:{p:overrides[(slot,p)] for p in people if (slot,p) in overrides} for slot in MEALS}
+        return {"note": result["note"] if result else "", "attendance": attendance,"participation":participation,"participation_overrides":explicit}
+
+    def generate(self, db, start, data):
+        gap = integer(data.get("gap", 14), 0, 60)
+        profile = data.get("profile","balanced")
+        if profile not in ("balanced","work","quick","holiday","pantry"):
+            raise ValueError("Unbekanntes Planungsprofil.")
+        use_leftovers = boolean(data.get("use_leftovers",False))
+        if data.get("apply_recurring"):
+            self.apply_recurring(db,start)
+        fill_only = boolean(data.get("fill_only", True))
+        days = [(start + timedelta(days=i)).isoformat() for i in range(7)]
+        target = data.get("target")
+        if target is not None:
+            if not isinstance(target, dict) or target.get("day") not in days or target.get("slot") not in MEALS:
+                raise ValueError("Ungültige Zielmahlzeit.")
+        recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe WHERE archived=0")]
+        history = {}
+        for r in db.execute(f"""WITH planned AS ({PLANNED_RECIPES}) SELECT m.day,m.recipe_id FROM planned m
+            WHERE m.recipe_id IS NOT NULL AND m.day BETWEEN ? AND ?
+              AND EXISTS(SELECT 1 FROM person p WHERE p.active=1 AND COALESCE(
+                (SELECT eats FROM meal_participation WHERE day=m.day AND slot=m.slot AND person_id=p.id),
+                CASE WHEN EXISTS(SELECT 1 FROM json_each(p.packed_slots) WHERE value=m.slot) THEN 1 ELSE
+                COALESCE((SELECT home FROM person_attendance WHERE day=m.day AND slot=m.slot AND person_id=p.id),
+                (SELECT home FROM person_attendance WHERE day=m.day AND slot='day' AND person_id=p.id),1) END)=1)""",
+            ((start - timedelta(days=60)).isoformat(), (start - timedelta(days=1)).isoformat())):
+            history.setdefault(r["recipe_id"], []).append(parse_date(r["day"]))
+        existing = self.read_meals(db, days[0], days[-1])
+        targets = []
+        used = {}
+        for day in days:
+            p = self.presence(db, day)
+            for slot in MEALS:
+                people = sum(p["participation"][slot].values())
+                row = existing.get((day,slot), self.empty_meal())
+                chosen = (target is None or (day == target["day"] and slot == target["slot"]))
+                protected = row["kind"] == "event" or bool(row["title"]) or len(row["recipe_ids"]) > 1 or row["source_day"] or row["cook_portions"] or db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?", (day,slot)).fetchone()
+                if chosen and people and not row["locked"] and not protected and not (fill_only and self.meal_filled(row)):
+                    targets.append((day,slot,row))
+                elif people:
+                    for rid in row["recipe_ids"]:
+                        used[rid] = used.get(rid, 0) + 1
+        pantry={r["product_key"]:dict(r) for r in db.execute("SELECT * FROM pantry")}
+        stock_prefs={r["product_key"]:r["stock"] for r in db.execute("SELECT product_key,stock FROM shopping_product")}
+        ratings={r["recipe_id"]:r["mean"] for r in db.execute("SELECT recipe_id,AVG(rating) AS mean FROM recipe_rating GROUP BY recipe_id")}
+        count = missing = fallback = 0
+        for day, slot, row in targets:
+            candidates = [r for r in recipes if slot in r["categories"] and season_weight(r, parse_date(day).month)>0]
+            if use_leftovers and not self.meal_filled(row):
+                prev=(parse_date(day)-timedelta(days=1)).isoformat()
+                demand=sum(self.presence(db,day)["participation"][slot].values())
+                for (sd,ss),src in self.read_meals(db,prev,day).items():
+                    if sd!=prev or not src["cook_portions"] or src["source_day"] or not src["recipe_ids"]:
+                        continue
+                    allocated=sum(self.meal_demand(db,r["day"],r["slot"],self.read_meals(db,r["day"],r["day"])[(r["day"],r["slot"])]) for r in db.execute("SELECT day,slot FROM meal WHERE source_day=? AND source_slot=?",(sd,ss)).fetchall())
+                    if src["cook_portions"]-self.meal_demand(db,sd,ss,src)-allocated>=demand and all(any(x["id"]==rid and slot in x["categories"] and season_weight(x,parse_date(day).month)>0 for x in recipes) for rid in src["recipe_ids"]):
+                        self.save_meal(db,day,{"slot":slot,"source_day":sd,"source_slot":ss})
+                        count+=1
+                        break
+                else:
+                    pass
+                if self.read_meals(db,day,day).get((day,slot),{}).get("source_day"):
+                    continue
+            if not candidates:
+                missing += 1
+                continue
+            old = row.get("recipe_id")
+            alternatives = [r for r in candidates if r["id"] != old]
+            if alternatives:
+                candidates = alternatives
+            d = parse_date(day)
+            def recent(r):
+                return any(0 <= (d - prev).days < gap for prev in history.get(r["id"], []))
+            fresh = [r for r in candidates if not used.get(r["id"]) and not recent(r)]
+            if fresh:
+                candidates = fresh
+            else:
+                fallback += 1
+                min_use = min(used.get(r["id"], 0) for r in candidates)
+                candidates = [r for r in candidates if used.get(r["id"], 0) == min_use]
+                older = [r for r in candidates if not recent(r)]
+                if older:
+                    candidates = older
+            def weight(r):
+                base=(2 if r["favorite"] else 1)*season_weight(r,d.month)*(0.5+ratings.get(r["id"],3)/3)
+                details=r["details"]
+                times=[details[k] for k in ("prep_minutes","cook_minutes","rest_minutes")]
+                known=any(t is not None for t in times)
+                total=sum(t or 0 for t in times)
+                if profile=="quick" or profile=="work" and d.weekday()<5:
+                    if known:
+                        base*=3 if total<=30 else 1 if total<=60 else .3
+                if profile=="holiday" or profile=="work" and d.weekday()>=5:
+                    if known and total>=45:
+                        base*=1.6
+                available=0
+                for ing in r["ingredients"]:
+                    key,_=canonical_product(db,ing["name"])
+                    stock=pantry.get(key)
+                    if stock:
+                        if stock["best_before"] and stock["best_before"]<day:
+                            continue
+                        sufficient=stock["status"]=="enough" if stock["quantity"] is None else False
+                        if stock["quantity"] is not None and ing["amount"] is not None:
+                            su,sf=base_unit(stock["unit"]);iu,inf=base_unit(ing["unit"])
+                            demand=self.meal_demand(db,day,slot,row) or 1
+                            sufficient=su==iu and stock["quantity"]*sf>=ing["amount"]*inf*demand/r["servings"]
+                        if sufficient:
+                            available+=1
+                            if stock["best_before"] and (parse_date(stock["best_before"])-d).days<=3:
+                                available+=.5
+                    elif stock_prefs.get(key,product_defaults(key)[1]):
+                        available+=.5
+                if r["ingredients"]:
+                    base*=1+(3 if profile=="pantry" else .7)*available/len(r["ingredients"])
+                return base
+            rid = random.choices(candidates, weights=[weight(r) for r in candidates], k=1)[0]["id"]
+            self.save_meal(db, day, {"slot": slot, "recipe_id": rid, "note": row.get("note", ""), "portions": row.get("portions")})
+            used[rid] = used.get(rid, 0) + 1
+            count += 1
+        return f"{count} Mahlzeit(en) gewürfelt." + (f" {fallback} mit gelockertem Wiederholungsabstand (kleiner Bestand)." if fallback else "") + (f" {missing} ohne passendes Rezept (Kategorie/Saison)." if missing else "")
+
+    def snapshot(self, db, start, notice=""):
+        days = []
+        recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe ORDER BY name COLLATE NOCASE")]
+        by_id = {r["id"]: r for r in recipes}
+        for r in recipes:
+            r["history"] = []
+            r["meal_links"] = 0
+            r["note_links"] = 0
+            r["ratings"] = {}
+        for r in db.execute(f"WITH planned AS ({PLANNED_RECIPES}) SELECT recipe_id,COUNT(*) AS n FROM planned GROUP BY recipe_id"):
+            by_id[r["recipe_id"]]["meal_links"] = r["n"]
+        for r in db.execute("SELECT recipe_id,COUNT(*) AS n FROM day_recipe GROUP BY recipe_id"):
+            by_id[r["recipe_id"]]["note_links"] = r["n"]
+        for rating in db.execute("SELECT * FROM recipe_rating"):
+            by_id[rating["recipe_id"]]["ratings"][rating["person_id"]] = rating["rating"]
+        history = [dict(r) for r in db.execute(f"""WITH planned AS ({PLANNED_RECIPES}) SELECT m.day,m.slot,m.recipe_id FROM planned m
+            WHERE m.recipe_id IS NOT NULL AND EXISTS(SELECT 1 FROM person p WHERE p.active=1 AND COALESCE(
+                (SELECT eats FROM meal_participation WHERE day=m.day AND slot=m.slot AND person_id=p.id),
+                CASE WHEN EXISTS(SELECT 1 FROM json_each(p.packed_slots) WHERE value=m.slot) THEN 1 ELSE
+                COALESCE((SELECT home FROM person_attendance WHERE day=m.day AND slot=m.slot AND person_id=p.id),
+                (SELECT home FROM person_attendance WHERE day=m.day AND slot='day' AND person_id=p.id),1) END)=1)
+            ORDER BY m.day DESC, m.slot""")]
+        for item in history:
+            by_id[item["recipe_id"]]["history"].append({"day": item["day"], "slot": item["slot"]})
+        for r in db.execute("SELECT day,recipe_id FROM day_recipe ORDER BY day DESC"):
+            by_id[r["recipe_id"]]["history"].append({"day": r["day"], "slot": "prep"})
+        for r in recipes:
+            r["history"].sort(key=lambda h: h["day"], reverse=True)
+        aggregate = {}
+        contributions = []
+        missing = []
+
+        def add_ingredients(recipe, portions, day, slot):
+            if not recipe["ingredients"]:
+                missing.append({"day": day, "slot": slot, "name": recipe["name"]})
+            for ing in recipe["ingredients"]:
+                name, unit, quantity = ing["name"], ing["unit"], ing["amount"]
+                contributions.append((ing, None if quantity is None else quantity * portions / recipe["servings"], {"day":day,"slot":slot,"name":recipe["name"]}))
+                key = (name.casefold(), unit.casefold(), quantity is None)
+                if key not in aggregate:
+                    aggregate[key] = {"name": name, "unit": unit, "amount": None if quantity is None else 0}
+                if quantity is not None:
+                    aggregate[key]["amount"] += quantity * portions / recipe["servings"]
+
+        first, last = start.isoformat(), (start+timedelta(days=6)).isoformat()
+        day_recipes = {}
+        for r in db.execute("SELECT day,recipe_id,shopping,portions FROM day_recipe WHERE day BETWEEN ? AND ? ORDER BY day,position", (first, last)):
+            day_recipes.setdefault(r["day"], []).append({"recipe_id": r["recipe_id"], "shopping": bool(r["shopping"]), "portions": r["portions"]})
+        reminders = {r["day"]: self.reminder_dict(r) for r in db.execute("SELECT * FROM day_reminder WHERE day BETWEEN ? AND ?", (first,last))}
+        existing = self.read_meals(db, start.isoformat(), (start+timedelta(days=6)).isoformat())
+        leftover_candidates = []
+        all_meals = self.read_meals(db,(start-timedelta(days=7)).isoformat(),(start+timedelta(days=13)).isoformat())
+        allocated = {}
+        for (d,sl),row in all_meals.items():
+            if row["source_day"]:
+                k=(row["source_day"],row["source_slot"])
+                allocated[k] = allocated.get(k,0)+self.meal_demand(db,d,sl,row)
+        for (d,sl),row in all_meals.items():
+            if d<=last and row["recipe_ids"] and not row["source_day"] and row["kind"]=="meal":
+                demand = self.meal_demand(db,d,sl,row)
+                total = max(row["cook_portions"] or 0,demand + allocated.get((d,sl),0))
+                leftover_candidates.append({"day":d,"slot":sl,"recipe_ids":row["recipe_ids"],"remaining":max(0,total-demand-allocated.get((d,sl),0))})
+        for i in range(7):
+            day = (start + timedelta(days=i)).isoformat()
+            p = self.presence(db, day)
+            slots = {m: existing.get((day,m), self.empty_meal()) for m in MEALS}
+            for slot, m in slots.items():
+                demand = self.meal_demand(db,day,slot,m,p)
+                planned = allocated.get((day,slot),0)
+                total = 0 if m["source_day"] or m["kind"]=="event" else max(m["cook_portions"] or 0,demand+planned)
+                m["demand"], m["cook_total"], m["allocated"] = demand,total,planned
+                if m["source_day"] or not total or m["kind"]=="event":
+                    continue
+                for rid in m["recipe_ids"]:
+                    add_ingredients(by_id[rid], total, day, slot)
+            prep = day_recipes.get(day, [])
+            for item in prep:
+                recipe = by_id[item["recipe_id"]]
+                if item["shopping"]:
+                    add_ingredients(recipe, item["portions"] or recipe["servings"], day, "prep")
+            days.append({"day": day, "attendance": p["attendance"], "participation":p["participation"],"participation_overrides":p["participation_overrides"], "note": p["note"],
+                         "note_recipes": prep, "reminder": reminders.get(day), "meals": slots})
+        shopping = sorted(aggregate.values(), key=lambda x: (x["name"].casefold(),x["unit"]))
+        for item in shopping:
+            if item["amount"] is not None:
+                item["amount"] = round(item["amount"], 3)
+        return {"week": start.isoformat(), "days": days, "recipes": recipes, "shopping": shopping, "shopping_grouped": grouped_shopping(db, first, contributions), "shopping_categories": list(SHOP_CATEGORIES), "missing": missing, "notice": notice, "settings": self.settings(db),
+                "leftover_candidates":leftover_candidates, "pantry":self.pantry_items(db), "templates":[dict(r) for r in db.execute("SELECT id,name FROM week_template ORDER BY name")],
+                "recurring":[dict(r) for r in db.execute("SELECT * FROM recurring_meal ORDER BY weekday,slot")], "timers":self.timers(db)}
+
+    def meal_demand(self,db,day,slot,row,presence=None):
+        if row["kind"]=="event":
+            return 0
+        p=presence or self.presence(db,day)
+        n=sum(p["participation"][slot].values())
+        # Preserve legacy behavior for absent meals. A new explicit participation
+        # override or per-person packed default includes portions independently.
+        return (row.get("portions") or n) if n else 0
+
+    def manual_product(self,db,week,data):
+        if data.get("delete"):
+            db.execute("DELETE FROM shopping_manual WHERE week=? AND id=?",(week,clean(data["id"],64)))
+            return
+        name=clean(data["name"],120)
+        if not name:
+            raise ValueError("Produktname fehlt.")
+        qty=amount(data.get("quantity"))
+        unit=clean(data.get("unit",""),30)
+        mid=data.get("id")
+        if mid:
+            if not db.execute("SELECT 1 FROM shopping_manual WHERE week=? AND id=?",(week,mid)).fetchone():
+                raise ValueError("Einkaufseintrag nicht gefunden.")
+            db.execute("UPDATE shopping_manual SET name=?,quantity=?,unit=? WHERE id=?",(name,qty,unit,mid))
+        else:
+            db.execute("INSERT INTO shopping_manual VALUES(?,?,?,?,?)",(uuid.uuid4().hex,week,name,qty,unit))
+        key,_=canonical_product(db,name)
+        db.execute("INSERT INTO shopping_week VALUES(?,?,'buy') ON CONFLICT(week,product_key) DO UPDATE SET status='buy'",(week,key))
+
+    def pantry_items(self,db):
+        rows=[]
+        for r in db.execute("SELECT * FROM pantry ORDER BY name COLLATE NOCASE"):
+            rows.append(dict(r))
+        return rows
+
+    def save_pantry(self,db,data):
+        name=clean(data.get("name",""),120)
+        key=clean(data.get("key",""),250) or canonical_product(db,name)[0]
+        if not key:
+            raise ValueError("Produktname fehlt.")
+        alias=db.execute("SELECT product_key FROM product_alias WHERE alias=?",(key,)).fetchone()
+        if alias and not data.get("delete"):
+            key=alias["product_key"]
+        if data.get("delete"):
+            db.execute("DELETE FROM pantry WHERE product_key=?",(key,))
+            return
+        if not name:
+            raise ValueError("Produktname fehlt.")
+        def nonnegative(n):
+            return 0 if type(n) in (int,float) and n==0 else amount(n)
+        quantity=nonnegative(data.get("quantity"))
+        minimum=nonnegative(data.get("minimum"))
+        unit=clean(data.get("unit",""),30)
+        status=data.get("status","unknown")
+        if status not in ("unknown","enough","low","empty"):
+            raise ValueError("Ungültiger Vorratsstatus.")
+        best=data.get("best_before") or None
+        if best:
+            best=parse_date(best).isoformat()
+        db.execute("""INSERT INTO pantry VALUES(?,?,?,?,?,?,?) ON CONFLICT(product_key) DO UPDATE SET
+            name=excluded.name,quantity=excluded.quantity,unit=excluded.unit,minimum=excluded.minimum,status=excluded.status,best_before=excluded.best_before""",
+            (key,name,quantity,unit,minimum,status,best))
+
+    def rate_recipe(self,db,data):
+        rid=self.require_recipe(db,data["id"])
+        pid=self.require_person(db,data["person"],active=False)
+        rating=integer(data["rating"],0,5)
+        if rating:
+            db.execute("INSERT INTO recipe_rating VALUES(?,?,?) ON CONFLICT(recipe_id,person_id) DO UPDATE SET rating=excluded.rating",(rid,pid,rating))
+        else:
+            db.execute("DELETE FROM recipe_rating WHERE recipe_id=? AND person_id=?",(rid,pid))
+
+    def duplicate_recipe(self,db,data):
+        rid=self.require_recipe(db,data["id"])
+        r=self.recipe_dict(db.execute("SELECT * FROM recipe WHERE id=?",(rid,)).fetchone())
+        r.pop("id")
+        r["name"]=clean(data["name"],120)
+        r["archived"]=False
+        self.save_recipe(db,r)
+        return "Rezept als eigene Variante gespeichert."
+
+    def template_action(self,db,start,data):
+        op=data.get("operation")
+        if op=="save":
+            name=clean(data["name"],100)
+            if not name:
+                raise ValueError("Vorlagenname fehlt.")
+            rows=self.read_meals(db,start.isoformat(),(start+timedelta(days=6)).isoformat())
+            content=[]
+            for (day,slot),m in sorted(rows.items(),key=lambda x:(x[0][0],MEALS.index(x[0][1]))):
+                if not self.meal_filled(m):
+                    continue
+                row={**m,"offset":(parse_date(day)-start).days,"slot":slot}
+                if row["source_day"]:
+                    src=(parse_date(row["source_day"])-start).days
+                    if src<0:
+                        row.update(source_day=None,source_slot=None)
+                    else:
+                        row["source_offset"]=src
+                row.pop("source_day",None)
+                content.append(row)
+            if not content:
+                raise ValueError("Woche ist leer.")
+            if db.execute("SELECT 1 FROM week_template WHERE name=?",(name,)).fetchone():
+                raise ValueError("Vorlagenname bereits vorhanden.")
+            db.execute("INSERT INTO week_template VALUES(?,?,?)",(uuid.uuid4().hex,name,json.dumps(content,ensure_ascii=False)))
+            return "Wochenvorlage gespeichert."
+        tid=clean(data["id"],64)
+        if op=="delete":
+            db.execute("DELETE FROM week_template WHERE id=?",(tid,))
+            return "Vorlage gelöscht."
+        if op!="apply":
+            raise ValueError("Unbekannte Vorlagenaktion.")
+        row=db.execute("SELECT content FROM week_template WHERE id=?",(tid,)).fetchone()
+        if not row:
+            raise ValueError("Vorlage fehlt.")
+        count=0
+        for m in json.loads(row["content"]):
+            day=(start+timedelta(days=m["offset"])).isoformat()
+            current=self.read_meals(db,day,day).get((day,m["slot"]),self.empty_meal())
+            if current["locked"] or self.meal_filled(current):
+                continue
+            if any(not db.execute("SELECT 1 FROM recipe WHERE id=? AND archived=0",(rid,)).fetchone() for rid in m["recipe_ids"]):
+                continue
+            if "source_offset" in m:
+                source_day=(start+timedelta(days=m["source_offset"])).isoformat()
+                source=self.read_meals(db,source_day,source_day).get((source_day,m["source_slot"]))
+                if not source or source["recipe_ids"]!=m["recipe_ids"] or source["source_day"]:
+                    continue
+                m["source_day"]=source_day
+            self.save_meal(db,day,m)
+            count+=1
+        return f"{count} freie Mahlzeiten aus Vorlage übernommen."
+
+    def recurring_action(self,db,start,data):
+        op=data.get("operation")
+        if op=="delete":
+            db.execute("DELETE FROM recurring_meal WHERE id=?",(clean(data["id"],64),))
+            return "Wiederholung entfernt."
+        if op=="apply":
+            return f"{self.apply_recurring(db,start)} wiederkehrende Mahlzeiten eingeplant."
+        if op!="save":
+            raise ValueError("Unbekannte Wiederholungsaktion.")
+        weekday=integer(data["weekday"],0,6)
+        slot=data["slot"]
+        if slot not in MEALS:
+            raise ValueError("Ungültige Mahlzeit.")
+        rid=self.require_recipe(db,data["recipe_id"])
+        portions=data.get("portions")
+        if portions is not None:
+            portions=integer(portions,1,20)
+        interval=integer(data.get("interval_weeks",1),1,12)
+        origin=parse_date(data.get("start_day",start.isoformat()))
+        origin=origin-timedelta(days=origin.weekday())
+        auto=boolean(data.get("auto",True))
+        db.execute("INSERT INTO recurring_meal(id,weekday,slot,recipe_id,portions,start_day,interval_weeks,auto) VALUES(?,?,?,?,?,?,?,?)",(uuid.uuid4().hex,weekday,slot,rid,portions,origin.isoformat(),interval,auto))
+        if auto and start+timedelta(days=6)>=self.today():
+            self.apply_recurring(db,start,auto=True)
+        return "Wiederholung gespeichert."
+
+    def apply_recurring(self,db,start,auto=False):
+        count=0
+        for r in db.execute("SELECT * FROM recurring_meal "+("WHERE auto=1 " if auto else "")+"ORDER BY rowid").fetchall():
+            delta=(start-parse_date(r["start_day"])).days//7
+            if delta<0 or delta%r["interval_weeks"]:
+                continue
+            day=(start+timedelta(days=r["weekday"])).isoformat()
+            if auto and (parse_date(day)<self.today() or db.execute("SELECT 1 FROM recurring_applied WHERE rule_id=? AND day=?",(r["id"],day)).fetchone()):
+                continue
+            meal=self.read_meals(db,day,day).get((day,r["slot"]),self.empty_meal())
+            recipe=db.execute("SELECT * FROM recipe WHERE id=? AND archived=0",(r["recipe_id"],)).fetchone()
+            if meal["locked"] or self.meal_filled(meal):
+                db.execute("INSERT OR IGNORE INTO recurring_applied VALUES(?,?)",(r["id"],day))
+                continue
+            if not recipe or not season_weight(self.recipe_dict(recipe),parse_date(day).month):
+                continue
+            if not sum(self.presence(db,day)["participation"][r["slot"]].values()):
+                continue
+            self.save_meal(db,day,{"slot":r["slot"],"recipe_id":r["recipe_id"],"portions":r["portions"],"locked":True})
+            db.execute("INSERT OR IGNORE INTO recurring_applied VALUES(?,?)",(r["id"],day))
+            count+=1
+        return count
+
+    def timers(self,db):
+        return [{**dict(r),"recipients":json.loads(r["recipients"]),"sent":json.loads(r["sent"])} for r in db.execute("SELECT id,name,due,recipients,sent,state FROM kitchen_timer ORDER BY due DESC LIMIT 50")]
+
+    def timer_action(self,db,data):
+        op=data.get("operation")
+        if op in ("cancel","delete"):
+            tid=clean(data["id"],64)
+            if op=="delete":
+                db.execute("DELETE FROM kitchen_timer WHERE id=?",(tid,))
+            else:
+                db.execute("UPDATE kitchen_timer SET state='cancelled' WHERE id=?",(tid,))
+            return
+        if op!="start":
+            raise ValueError("Unbekannte Timer-Aktion.")
+        name=clean(data.get("name","Küchentimer"),100)
+        minutes=integer(data["minutes"],1,1440)
+        recipients=data.get("recipients",[])
+        if not isinstance(recipients,list) or len(recipients)>MAX_PEOPLE:
+            raise ValueError("Ungültige Empfänger.")
+        recipients=sorted(set(self.require_person(db,p) for p in recipients))
+        people={p["id"]:p for p in self.people(db,True)}
+        if any(not people[p]["notify"] for p in recipients):
+            raise ValueError("Zuerst Handy zuordnen.")
+        if db.execute("SELECT COUNT(*) FROM kitchen_timer WHERE state='running'").fetchone()[0]>=30:
+            raise ValueError("Maximal 30 laufende Timer.")
+        db.execute("INSERT INTO kitchen_timer(id,name,due,recipients) VALUES(?,?,?,?)",(uuid.uuid4().hex,name or "Küchentimer",datetime.now(timezone.utc).timestamp()+60*minutes,json.dumps(recipients)))
+
+    def collect_due_timers(self,now):
+        timestamp=now.timestamp()
+        tasks=[]
+        with self.connect(True) as db:
+            people={p["id"]:p for p in self.people(db,True)}
+            for r in db.execute("SELECT * FROM kitchen_timer WHERE state IN ('running','finished') AND due<=?",(timestamp,)).fetchall():
+                if r["state"]=="running":
+                    db.execute("UPDATE kitchen_timer SET state='finished' WHERE id=?",(r["id"],))
+                if timestamp-r["due"]>86400:
+                    continue
+                attempts=json.loads(r["attempts"])
+                sent=set(json.loads(r["sent"]))
+                claimed=False
+                for pid in json.loads(r["recipients"]):
+                    if pid in sent or not people.get(pid,{}).get("notify") or timestamp-attempts.get(pid,0)<60:
+                        continue
+                    attempts[pid]=timestamp
+                    claimed=True
+                    tasks.append({"id":r["id"],"person":pid,"service":people[pid]["notify"],"message":r["name"]+" ist abgelaufen."})
+                if claimed:
+                    db.execute("UPDATE kitchen_timer SET attempts=? WHERE id=?",(json.dumps(attempts),r["id"]))
+        return tasks
+
+    def mark_timer_sent(self,tid,pid):
+        with self.connect(True) as db:
+            row=db.execute("SELECT sent FROM kitchen_timer WHERE id=?",(tid,)).fetchone()
+            if row:
+                sent=set(json.loads(row["sent"]))
+                sent.add(pid)
+                db.execute("UPDATE kitchen_timer SET sent=? WHERE id=?",(json.dumps(sorted(sent)),tid))
+
+    def calendar_entries(self,first,last):
+        first,last=parse_date(first),parse_date(last)
+        if last<first or (last-first).days>400:
+            raise ValueError("Kalenderbereich maximal 400 Tage.")
+        with self.connect() as db:
+            rows=self.read_meals(db,first.isoformat(),last.isoformat())
+            names={r["id"]:r["name"] for r in db.execute("SELECT id,name FROM recipe")}
+            out=[]
+            for (day,slot),m in sorted(rows.items(),key=lambda x:(x[0][0],MEALS.index(x[0][1]))):
+                title=m["title"] or " + ".join(names[r] for r in m["recipe_ids"]) or m["note"]
+                if title:
+                    out.append({"day":day,"slot":slot,"name":title,"description":m["note"]})
+            for r in db.execute("SELECT day,note FROM attendance WHERE day BETWEEN ? AND ? ORDER BY day",(first.isoformat(),last.isoformat())):
+                linked=[x["name"] for x in db.execute("SELECT recipe.name FROM day_recipe JOIN recipe ON recipe.id=day_recipe.recipe_id WHERE day_recipe.day=?",(r["day"],))]
+                if r["note"] or linked:
+                    out.append({"day":r["day"],"slot":"prep","name":r["note"] or "Vorbereitung","description":", ".join(linked)})
+            return out

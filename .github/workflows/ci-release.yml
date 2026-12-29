@@ -1,0 +1,70 @@
+name: Tests and stable release
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: essensplanung-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Python regression tests
+        run: |
+          python -m compileall -q custom_components
+          python -m unittest discover -s tests -v
+      - name: Frontend and package checks
+        run: |
+          node --check custom_components/essensplanung/frontend/essensplanung-panel.js
+          node tests/test_panel.cjs
+          python scripts/check_release.py
+  release:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Publish stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(python -c 'import json; print(json.load(open("custom_components/essensplanung/manifest.json"))["version"])')"
+          tag="v$version"
+          # First stable release automatically, subsequent releases via workflow_dispatch.
+          if [ "$EVENT" != "workflow_dispatch" ] && [ "$version" != "1.0.0" ]; then
+            echo "For later versions use Run workflow."; exit 0
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag is already published; no overwrite."; exit 0
+          fi
+          if git ls-remote --tags origin "refs/tags/$tag" | grep -q .; then
+            echo "Tag already exists without a release. Review it manually."; exit 1
+          fi
+          zip -qr "Essensplanung_Home_Assistant_${tag}.zip" custom_components README.md LICENSE CHANGELOG.md RELEASE_NOTES.md
+          gh release create "$tag" "Essensplanung_Home_Assistant_${tag}.zip" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Essensplanung $version – Stable" \
+            --notes-file RELEASE_NOTES.md --latest

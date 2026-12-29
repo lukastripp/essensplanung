@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "recipes": [
+    {
+      "name": "Testgericht A",
+      "categories": ["lunch", "dinner"],
+      "servings": 2,
+      "calories": null,
+      "ingredients": [],
+      "instructions": "",
+      "url": "",
+      "favorite": false
+    },
+    {
+      "name": "Testgericht B",
+      "categories": ["breakfast"],
+      "servings": 2,
+      "calories": null,
+      "ingredients": [],
+      "instructions": "",
+      "url": "",
+      "favorite": false
+    }
+  ]
+}

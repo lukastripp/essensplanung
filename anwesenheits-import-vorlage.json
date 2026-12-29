@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "type": "attendance",
+  "days": [
+    {
+      "date": "2027-01-04",
+      "shift": "Beispieldienst",
+      "breakfast": true,
+      "lunch": false,
+      "dinner": true
+    },
+    {
+      "date": "2027-01-05",
+      "shift": "Beispiel: ganztägig unterwegs",
+      "breakfast": false,
+      "lunch": false,
+      "dinner": false
+    }
+  ]
+}

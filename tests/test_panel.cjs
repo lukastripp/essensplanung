@@ -1,0 +1,323 @@
+/* Node smoke test: independent full-page element, HA host lifecycle and actions. */
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const registry=new Map();
+class MockElement {
+  constructor(){this.isConnected=false;}
+  attachShadow(){
+    this.shadowRoot={innerHTML:'',addEventListener(){},querySelector(){return null;}};
+    return this.shadowRoot;
+  }
+  dispatchEvent(event){this.lastEvent=event;}
+}
+class MockEvent {
+  constructor(type,props){this.type=type;Object.assign(this,props);}
+}
+let download, uploadInput, downloadedBlob;
+const document={
+  body:{appendChild(){}},
+  createElement(tag){
+    if(tag==='a')return {click(){download=this.download;},remove(){}};
+    if(tag==='input'){uploadInput={files:[],click(){}};return uploadInput;}
+    throw new Error('Unsupported DOM element: '+tag);
+  }
+};
+const context=vm.createContext({
+  HTMLElement:MockElement,Event:MockEvent,
+  customElements:{get:key=>registry.get(key),define:(key,value)=>{assert(!registry.has(key));registry.set(key,value);}},
+  window:{},setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,document,Blob,
+  URL:{createObjectURL(blob){downloadedBlob=blob;return 'blob:test';},revokeObjectURL(){}},
+  confirm:()=>true,
+  FormData:class {constructor(form){this.form=form;}get(key){return this.form.values[key];}getAll(key){return this.form.values[key]||[];}has(key){return Boolean(this.form.values[key]);}}
+});
+const source=fs.readFileSync(path.join(__dirname,'../custom_components/essensplanung/frontend/essensplanung-panel.js'),'utf8');
+vm.runInContext(source,context);vm.runInContext(source,context);
+assert.equal(registry.size,1);
+assert.ok(registry.has('essensplanung-panel'));
+assert.equal(context.window.customCards,undefined);
+const Panel=registry.get('essensplanung-panel');
+assert.equal(Panel.getStubConfig,undefined);
+const day='2026-12-28', slots=['breakfast','lunch','dinner'];
+const fakeData={days:[{day,note:'',
+  attendance:Object.fromEntries(slots.map(s=>[s,{a:true,b:true}])),
+  meals:Object.fromEntries(slots.map(s=>[s,{recipe_id:null,note:'',locked:false,portions:null}]))}],
+  recipes:[{id:1,name:'Tortellini-Suppe',categories:['dinner'],servings:2,calories:null,ingredients:[],instructions:'',url:'',favorite:false,archived:false,has_photo:false,history:[]},{id:2,name:'Reis',categories:['lunch'],servings:2,calories:null,ingredients:[],instructions:'',url:'',favorite:false,archived:true,has_photo:false,history:[]}],shopping:[],missing:[],settings:{person_a:'Person A',person_b:'Person B'}};
+const requests=[];
+const hass={callWS:async q=>{
+  requests.push(q);
+  if(q.action==='diagnostics')return {status:'ok',database:'essensplanung.sqlite3',sqlite_version:'3',schema:'3',checked_at:'2026-12-28T17:00:00Z',sizes:{database:4096,wal:0,shm:0},tables:[{name:'recipe',rows:2}],integrity:q.data.check?'ok':null,logs:[{level:'info',time:'2026-12-28T17:00:00Z',message:'SQLite bereit.'}]};
+  if(q.action==='export_recipes')return {recipes:fakeData.recipes.filter(r=>q.data.ids.includes(r.id)).map(({id,has_photo,history,...r})=>r)};
+  if(q.action==='import_recipes')return {...fakeData,notice:'Import abgeschlossen.'};
+  if(q.action==='meal'){
+    const {slot,recipe_ids=[],kind='meal',title='',event_type='',note='',locked=false,portions=null}=q.data;
+    fakeData.days[0].meals[slot]={recipe_id:recipe_ids[0]??null,recipe_ids,kind,title,event_type,note,locked,portions};
+  }
+  if(q.action==='day_note'){fakeData.days[0].note=q.data.note;fakeData.days[0].note_recipes=q.data.recipes;fakeData.days[0].reminder=q.data.reminder;}
+  if(q.action==='attendance_import')return {...fakeData,notice:'Anwesenheit übernommen.'};
+  if(q.action==='recipe_url')return {recipe:{name:'URL-Test',categories:['dinner'],servings:2,ingredients:[],instructions:'Mischen.\nBacken.',details:{cook_minutes:30,tags:['schnell']},url:'https://example.com/recipe'}};
+  if(q.action==='notify_services')return {services:['mobile_app_a','mobile_app_b']};
+  if(q.action==='notify_test')return {notice:'Testnachricht übergeben.'};
+  if(q.action==='settings'){
+    const people=q.data.people.map((p,i)=>({...p,id:p.id||'p_'+i}));
+    fakeData.settings={people};
+    for(const slot of slots)fakeData.days[0].attendance[slot]=Object.fromEntries(people.filter(p=>p.active).map(p=>[p.id,fakeData.days[0].attendance[slot][p.id]??true]));
+  }
+  if(q.action==='shopping_item')fakeData.shopping_grouped.find(i=>i.key===q.data.key).status=q.data.status;
+  if(q.action==='shopping_product')Object.assign(fakeData.shopping_grouped.find(i=>i.key===q.data.key),{category:q.data.category,stock:q.data.stock});
+  if(q.action==='shopping_manual')fakeData.notice='Manuell gespeichert.';
+  if(q.action==='pantry'){fakeData.pantry=[{product_key:'mehl',...q.data}];}
+  if(q.action==='template'&&q.data.operation==='save')fakeData.templates=[{id:'t1',name:q.data.name}];
+  if(q.action==='recurring'&&q.data.operation==='save')fakeData.recurring=[{...q.data,id:'r1'}];
+  if(q.action==='kitchen_timer'&&q.data.operation==='start')fakeData.timers=[{id:'timer1',name:q.data.name,due:Date.now()/1000+60*q.data.minutes,state:'running',recipients:q.data.recipients}];
+  if(q.action==='archive')fakeData.recipes.find(r=>r.id===q.data.id).archived=q.data.archived;
+  if(q.action==='delete_recipe')fakeData.recipes=fakeData.recipes.filter(r=>r.id!==q.data.id);
+  if(q.action==='attendance'){
+    const {person,slot,home}=q.data;
+    for(const s of slot?[slot]:slots)fakeData.days[0].attendance[s][person]=home;
+  }
+  return fakeData;
+}};
+(async()=>{
+  const panel=new Panel();
+  panel.panel={config:{}};
+  panel.narrow=true;
+  panel.route={prefix:'/essensplanung',path:''};
+  panel.hass=hass;
+  assert.equal(requests.length,0);
+  panel.isConnected=true;
+  panel.connectedCallback();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.length,1);
+  assert.equal(requests[0].action,'get');
+  assert.match(panel.shadowRoot.innerHTML,/<main class="panel-page">/);
+  assert.ok(!panel.shadowRoot.innerHTML.includes('<ha-card'));
+  assert.match(panel.shadowRoot.innerHTML,/Einstellungen/);
+  panel.hass=hass;
+  assert.equal(requests.length,1);
+  await panel.click({target:{closest:()=>({dataset:{act:'menu'}})}});
+  assert.equal(panel.lastEvent.type,'hass-toggle-menu');
+  assert.equal(panel.lastEvent.bubbles,true);
+  await panel.click({target:{closest:()=>({dataset:{act:'settings'}})}});
+  assert.match(panel.shadowRoot.innerHTML,/name="person-name-0"/);
+  assert.match(panel.shadowRoot.innerHTML,/mobile_app_a/);
+  panel.input({target:{dataset:{personIndex:'0',field:'name'},value:'Test A'}});
+  panel.input({target:{dataset:{personIndex:'1',field:'name'},value:'Test B'}});
+  panel.change({target:{dataset:{personIndex:'0',field:'notify'},value:'mobile_app_a'}});
+  panel.submit({preventDefault(){},target:{dataset:{form:'settings'},values:{person_a:'Test A',person_b:'Test B'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'settings');
+  assert.equal(panel.person('a'),'Test A');
+  assert.equal(panel.person('b'),'Test B');
+  assert.equal(panel._editor,null);
+  const click=(act,options={})=>panel.click({target:{closest:()=>({dataset:{act,...options}})}});
+  assert.equal((panel.shadowRoot.innerHTML.match(/data-act="attendance"/g)||[]).length,6);
+  assert.equal((panel.shadowRoot.innerHTML.match(/data-act="attendance-day"/g)||[]).length,2);
+  await click('attendance',{day,person:'b',slot:'dinner'});
+  assert.equal(requests.at(-1).action,'attendance');
+  assert.equal(requests.at(-1).data.slot,'dinner');
+  assert.equal(requests.at(-1).data.home,false);
+  assert.equal(fakeData.days[0].attendance.breakfast.b,true);
+  assert.match(panel.shadowRoot.innerHTML,/Test B · Abendessen · .*?: Unterwegs/);
+  assert.match(panel.shadowRoot.innerHTML,/<span class="person-status">2\/3<\/span>/);
+  await click('attendance-day',{day,person:'a'});
+  assert.equal(requests.at(-1).data.slot,undefined);
+  assert.equal(requests.at(-1).data.home,false);
+  assert.ok(slots.every(s=>!fakeData.days[0].attendance[s].a));
+  assert.equal(fakeData.days[0].attendance.lunch.b,true);
+  assert.match(panel.mealCell(fakeData.days[0],'dinner'),/mealbox empty off/);
+  await click('attendance-day',{day,person:'a'});
+  assert.equal(requests.at(-1).data.home,true);
+  assert.ok(slots.every(s=>fakeData.days[0].attendance[s].a));
+  assert.equal(fakeData.days[0].attendance.dinner.b,false);
+  assert.match(panel.shadowRoot.innerHTML,/Tages&shy;anwesenheit/);
+  assert.match(panel.shadowRoot.innerHTML,/thead th\{border-bottom:4px solid/);
+  await click('tab',{key:'recipes'});
+  assert.match(panel.shadowRoot.innerHTML,/JSON importieren/);
+  assert.match(panel.shadowRoot.innerHTML,/JSON exportieren/);
+  assert.match(panel.shadowRoot.innerHTML,/Löschen/);
+  assert.match(panel.shadowRoot.innerHTML,/Archivieren/);
+  await click('edit-recipe',{rid:'1'});
+  assert.match(panel.shadowRoot.innerHTML,/name="season_mode"/);
+  assert.match(panel.shadowRoot.innerHTML,/name="season_months"/);
+  await click('close');
+  await click('export-one',{rid:'1'});
+  assert.equal(panel._editor.ids.size,1);
+  assert.match(panel.shadowRoot.innerHTML,/Tortellini-Suppe/);
+  await panel.exportRecipes([1],false);
+  assert.equal(download,'rezept-Tortellini-Suppe.json');
+  assert.equal(JSON.parse(await downloadedBlob.text()).name,'Tortellini-Suppe');
+  await click('export-recipes');
+  assert.equal(panel._editor.ids.size,2);
+  await panel.exportRecipes([1,2],true);
+  const collection=JSON.parse(await downloadedBlob.text());
+  assert.equal(collection.schemaVersion,1);
+  assert.equal(collection.recipes.length,2);
+  assert.equal(collection.recipes[1].archived,true);
+  await click('import-recipe');
+  uploadInput.files=[{size:100,text:async()=>JSON.stringify(collection)}];
+  await uploadInput.onchange();
+  assert.equal(panel._editor.type,'import-batch');
+  assert.match(panel.shadowRoot.innerHTML,/Vorhandene Rezepte werden standardmäßig übersprungen/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'import-batch'},values:{replace:false}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'import_recipes');
+  assert.equal(requests.at(-1).data.replace,false);
+  await click('import-recipe');
+  uploadInput.files=[{size:100,text:async()=>JSON.stringify(collection.recipes[0])}];
+  await uploadInput.onchange();
+  assert.equal(panel._editor.type,'recipe');
+  assert.equal(panel._editor.recipe.id,1);
+  assert.match(panel.shadowRoot.innerHTML,/JSON-Vorschau/);
+  await click('close');
+  await click('tab',{key:'diagnostics'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'diagnostics');
+  assert.match(panel.shadowRoot.innerHTML,/SQLite-Diagnose/);
+  assert.match(panel.shadowRoot.innerHTML,/Erreichbar/);
+  assert.match(panel.shadowRoot.innerHTML,/4 KiB/);
+  assert.match(panel.shadowRoot.innerHTML,/SQLite bereit/);
+  await click('db-check');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.check,true);
+  assert.match(panel.shadowRoot.innerHTML,/OK ·/);
+  await click('tab',{key:'week'});
+  await new Promise(resolve=>setImmediate(resolve));
+  await click('edit-meal',{day,slot:'breakfast'});
+  assert.match(panel.shadowRoot.innerHTML,/Als Ereignis \/ Platzhalter/);
+  assert.match(panel.shadowRoot.innerHTML,/name="recipe_ids"/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'meal'},values:{title:'Frühstück mit Brot',recipe_ids:['1','2'],note:'Kaffee',portions:'2'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.recipe_ids.length,2);
+  assert.match(panel.shadowRoot.innerHTML,/Frühstück mit Brot/);
+  assert.match(panel.shadowRoot.innerHTML,/data-act="detail-component"/);
+  await click('edit-meal',{day,slot:'dinner'});
+  panel.submit({preventDefault(){},target:{dataset:{form:'meal'},values:{title:'Raclette bei Freunden',is_event:true,event_type:'celebration',recipe_ids:['1'],note:'Silvester'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.kind,'event');
+  assert.equal(requests.at(-1).data.recipe_ids.length,0);
+  assert.match(panel.shadowRoot.innerHTML,/mealbox  event/);
+  assert.match(panel.shadowRoot.innerHTML,/Raclette bei Freunden/);
+  await click('day-note',{day});
+  assert.match(panel.shadowRoot.innerHTML,/note_recipe_ids/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'note'},values:{note:'Brot backen',note_recipe_ids:['1'],shopping_1:true,prep_portions_1:'4',reminder_enabled:true,reminder_days:'1',reminder_time:'18:00',reminder_recipients:['a']}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.recipes[0].shopping,true);
+  assert.equal(requests.at(-1).data.recipes[0].portions,4);
+  assert.equal(requests.at(-1).data.reminder.time,'18:00');
+  assert.equal(requests.at(-1).data.reminder.recipients[0],'a');
+  assert.match(panel.shadowRoot.innerHTML,/data-act="detail-note"/);
+  await click('detail-note',{day,rid:'1'});
+  assert.equal(panel._editor.portions,4);
+  assert.equal(panel._editor.noteDay,day);
+  await click('close');
+  await click('tab',{key:'attendance'});
+  assert.match(panel.shadowRoot.innerHTML,/Dienstplan importieren/);
+  assert.match(panel.shadowRoot.innerHTML,/Ganztägige Anwesenheit für einen Zeitraum/);
+  assert.ok(!panel.shadowRoot.innerHTML.includes('class="week-table"'));
+  await click('attendance-file');
+  uploadInput.files=[{size:100,text:async()=>JSON.stringify({schemaVersion:1,type:'attendance',person:'b',days:[{date:'2027-01-04',breakfast:false,lunch:false,dinner:true,shift:'Frühdienst'}]})}];
+  await uploadInput.onchange();
+  assert.equal(panel.attendancePreview.person,'b');
+  assert.match(panel.shadowRoot.innerHTML,/Frühdienst/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'attendance-apply'},values:{person:'b'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'attendance_import');
+  assert.equal(requests.at(-1).data.person,'b');
+  assert.equal(requests.at(-1).data.days[0].breakfast,false);
+  assert.equal(panel.attendancePreview,null);
+  panel.submit({preventDefault(){},target:{dataset:{form:'attendance-range'},values:{person:'a',from:'2027-01-04',to:'2027-01-06',home:'no'}}});
+  assert.equal(panel.attendancePreview.days.length,3);
+  assert.equal(panel.attendancePreview.days[2].dinner,false);
+  assert.throws(()=>panel.validateAttendance({schemaVersion:1,type:'attendance',days:[{date:'2027-02-30',breakfast:true}]}));
+  assert.throws(()=>panel.validateAttendance({schemaVersion:1,type:'attendance',days:[{date:'2027-01-04',breakfast:'ja'}]}));
+  await click('close');
+  await click('settings');
+  await click('person-add');
+  panel.input({target:{dataset:{personIndex:'2',field:'name'},value:'Test C'}});
+  panel.submit({preventDefault(){},target:{dataset:{form:'settings'},values:{}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(panel.people().length,3);
+  await click('tab',{key:'week'});
+  assert.equal((panel.shadowRoot.innerHTML.match(/data-act="attendance"/g)||[]).length,9);
+  await click('settings');
+  panel.change({target:{dataset:{personIndex:'1',field:'active'},checked:false}});
+  panel.change({target:{dataset:{personIndex:'2',field:'active'},checked:false}});
+  panel.submit({preventDefault(){},target:{dataset:{form:'settings'},values:{}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(panel.people().length,1);
+  assert.equal((panel.shadowRoot.innerHTML.match(/data-act="attendance"/g)||[]).length,3);
+  fakeData.shopping_categories=['Obst & Gemüse','Grundnahrungsmittel'];
+  fakeData.shopping_grouped=[
+    {key:'salz',name:'Salz',category:'Grundnahrungsmittel',stock:true,status:'available',quantities:[{amount:5,unit:'g'}],unknown_count:0},
+    {key:'tomaten',name:'Tomaten',category:'Obst & Gemüse',stock:false,status:'buy',quantities:[{amount:1.5,unit:'kg'}],unknown_count:0}
+  ];
+  await click('tab',{key:'shopping'});
+  assert.match(panel.shadowRoot.innerHTML,/Muss gekauft werden/);
+  assert.match(panel.shadowRoot.innerHTML,/Vorhanden zu Hause/);
+  assert.match(panel.shadowRoot.innerHTML,/1,5 kg/);
+  await click('shop-state',{key:'tomaten',state:'done'});
+  assert.equal(fakeData.shopping_grouped[1].status,'done');
+  await click('shop-edit',{key:'salz'});
+  assert.match(panel.shadowRoot.innerHTML,/Dauerhafter Grundvorrat/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'shop-product'},values:{category:'Grundnahrungsmittel',stock:true}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'shopping_product');
+  await click('tab',{key:'recipes'});
+  await click('url-import');
+  assert.match(panel.shadowRoot.innerHTML,/Rezept-URL/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'url-import'},values:{url:'https://example.com/recipe'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(panel._editor.recipe.name,'URL-Test');
+  assert.match(panel.shadowRoot.innerHTML,/name="cook_minutes"/);
+  await click('close');
+  fakeData.recipes[0].details={prep_minutes:10,cook_minutes:30,tags:['schnell'],tools:['Backofen'],cookbooks:['Alltag']};
+  fakeData.recipes[0].instructions='Teig mischen.\nBacken.';
+  fakeData.recipes[0].ingredients=[{name:'Mehl',amount:200,unit:'g'}];
+  await click('detail',{rid:'1'});
+  assert.match(panel.shadowRoot.innerHTML,/Kochmodus/);
+  await click('cook',{rid:'1'});
+  assert.match(panel.shadowRoot.innerHTML,/Schritt 1 von 2/);
+  await click('cook-next');
+  assert.match(panel.shadowRoot.innerHTML,/Schritt 2 von 2/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'timer'},values:{name:'Backofen',minutes:'12',recipients:['a']}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'kitchen_timer');
+  assert.match(panel.shadowRoot.innerHTML,/Backofen/);
+  await click('close');
+  await click('tab',{key:'today-view'});
+  assert.match(panel.shadowRoot.innerHTML,/Vorbereitung & Notiz/);
+  await click('tab',{key:'week'});
+  await click('edit-meal',{day,slot:'lunch'});
+  assert.match(panel.shadowRoot.innerHTML,/Wer benötigt eine Portion/);
+  assert.match(panel.shadowRoot.innerHTML,/leftover_source/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'meal'},values:{recipe_ids:['1'],title:'Meal Prep',eats_a:'yes',cook_portions:'4',portions:'2'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.participation.a,true);
+  assert.equal(requests.at(-1).data.cook_portions,4);
+  await click('templates');
+  panel.submit({preventDefault(){},target:{dataset:{form:'template-save'},values:{name:'Arbeitswoche'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.shadowRoot.innerHTML,/Arbeitswoche/);
+  await click('close');
+  await click('tab',{key:'shopping'});
+  await click('manual-add');
+  panel.submit({preventDefault(){},target:{dataset:{form:'manual-add'},values:{name:'Kaffee',quantity:'500',unit:'g'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).action,'shopping_manual');
+  await click('tab',{key:'pantry'});
+  await click('pantry-add');
+  panel.submit({preventDefault(){},target:{dataset:{form:'pantry-edit'},values:{name:'Mehl',quantity:'2',minimum:'1',unit:'kg',status:'enough'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(panel.shadowRoot.innerHTML,/Mindestreserve/);
+  await click('tab',{key:'recipes'});
+  await click('archive',{rid:'1'});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(fakeData.recipes[0].archived,true);
+  await click('delete-recipe',{rid:'1'});
+  assert.equal(requests.at(-1).action,'delete_recipe');
+  assert.equal(fakeData.recipes.length,1);
+  panel.disconnectedCallback();
+  console.log('Full-page panel, sidebar toggle and shared settings contract passed.');
+})().catch(err=>{console.error(err);process.exitCode=1;});

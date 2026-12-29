@@ -1,0 +1,27 @@
+name: Fehler melden
+description: Ein reproduzierbares Problem in der Essensplanung melden
+title: "[Fehler] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Essensplanung-Version und Home-Assistant-Version
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Fehlerbeschreibung und Schritte zur Reproduktion
+      description: Bitte keine privaten Rezepte, Dienstpläne, SQLite-Datenbanken, Tokens oder persönlichen Daten hochladen.
+    validations:
+      required: true
+  - type: textarea
+    id: expectation
+    attributes:
+      label: Erwartetes Verhalten
+  - type: textarea
+    id: logs
+    attributes:
+      label: Bereinigte Log-Auszüge (optional)
+      description: Vor dem Einfügen persönliche Daten und Zugangsdaten entfernen.
+      render: text

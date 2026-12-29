@@ -1,0 +1,14 @@
+name: Verbesserung vorschlagen
+description: Eine Funktion oder UX-Verbesserung vorschlagen
+title: "[Feature] "
+body:
+  - type: textarea
+    id: wish
+    attributes:
+      label: Was möchtest du erreichen?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Dein Lösungsvorschlag (optional)

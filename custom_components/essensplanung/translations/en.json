@@ -1,0 +1,25 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up meal planning",
+        "description": "Create a local household. You can change household members and notification devices in the Meal Planning sidebar later.",
+        "data": {
+          "people": "Household member names (comma-separated, 1–20)",
+          "seed_demo": "Include example meals and the demo week (28 Dec 2026 – 3 Jan 2027)"
+        }
+      },
+      "existing": {
+        "title": "Use existing meal planning database",
+        "description": "An existing database was found. Continue to adopt it, keeping recipes, household members, settings and plans."
+      }
+    },
+    "error": {
+      "invalid_people": "Enter 1–20 non-empty names of up to 60 characters separated by commas.",
+      "duplicate_people": "Use distinct names for the household members."
+    },
+    "abort": {
+      "already_configured": "Meal planning is already configured."
+    }
+  }
+}
