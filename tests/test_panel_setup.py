@@ -4,6 +4,8 @@ from pathlib import Path
 from datetime import datetime, timezone, timedelta
 from dataclasses import dataclass
 import asyncio
+import json
+import base64
 import sys
 import tempfile
 import types
@@ -127,7 +129,7 @@ class TestPanelSetup(unittest.IsolatedAsyncioTestCase):
             panel_custom.async_register_panel.assert_awaited_once_with(
                 hass,webcomponent_name="essensplanung-panel",frontend_url_path="essensplanung",
                 sidebar_title="Essensplanung",sidebar_icon="mdi:silverware-fork-knife",
-                module_url="/essensplanung_static/essensplanung-panel.js?v=1.1.0",
+                module_url="/essensplanung_static/essensplanung-panel.js?v=1.1.1",
                 require_admin=False,embed_iframe=False,config={})
             ws.async_register_command.assert_called_once_with(hass,mod.ws_request)
             hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(entry,mod.PLATFORMS)
@@ -148,6 +150,53 @@ class TestPanelSetup(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(panel_custom.async_register_panel.await_count,2)
             self.assertEqual(ws.async_register_command.call_count,1)
             self.assertEqual(hass.http.async_register_static_paths.await_count,1)
+
+    async def test_large_recipe_import_via_authenticated_websocket_chunks(self):
+        mod, _, _, _ = self.load_integration()
+        with tempfile.TemporaryDirectory() as temp:
+            hass = await self.host(Path(temp))
+            entry = self.entry({"seed_demo":False,"initial_people":["Robin","Kim"]})
+            await mod.async_setup_entry(hass,entry)
+            store=hass.data[mod.DOMAIN]
+            conn=types.SimpleNamespace(user=types.SimpleNamespace(id="owner"),send_result=Mock(),send_error=Mock())
+            other=types.SimpleNamespace(user=types.SimpleNamespace(id="other"),send_result=Mock(),send_error=Mock())
+            async def call(action,data,connection=conn):
+                connection.send_result.reset_mock();connection.send_error.reset_mock()
+                await mod.ws_request(hass,connection,{"id":1,"week":"2026-12-28","action":action,"data":data})
+                if connection.send_error.called:return {"error":connection.send_error.call_args.args[2]}
+                return connection.send_result.call_args.args[1]
+            photo="data:image/jpeg;base64,"+base64.b64encode(b"\xff\xd8\xff"+b"x"*24000).decode()
+            recipes=[{"name":f"Demo {i}","categories":["dinner"],"ingredients":[],"photo":photo} for i in range(173)]
+            body=json.dumps({"recipes":recipes,"replace":False},ensure_ascii=False,separators=(",",":"))
+            size=len(body.encode())
+            self.assertGreater(size,4*1024*1024)
+            self.assertLess(size,8*1024*1024)
+            token=(await call("import_begin",{"bytes":size}))["token"]
+            fragments=[body[i:i+256*1024] for i in range(0,len(body),256*1024)]
+            self.assertIn("error",await call("import_commit",{"token":token}))
+            self.assertIn("error",await call("import_chunk",{"token":token,"index":0,"fragment":fragments[0]},other))
+            self.assertIn("error",await call("import_chunk",{"token":token,"index":1,"fragment":fragments[0]}))
+            self.assertEqual(len(store.request("get","2026-12-28",{})["recipes"]),0)
+            for i,fragment in enumerate(fragments):
+                ack=await call("import_chunk",{"token":token,"index":i,"fragment":fragment})
+                self.assertEqual(ack["next"],i+1)
+            self.assertEqual(len(store.request("get","2026-12-28",{})["recipes"]),0)
+            result=await call("import_commit",{"token":token})
+            self.assertEqual(len(result["recipes"]),173)
+            self.assertEqual(sum(r["has_photo"] for r in result["recipes"]),173)
+            self.assertIn("173 Rezept(e) importiert",result["notice"])
+            self.assertIn("error",await call("import_commit",{"token":token}))
+            broken=json.dumps({"recipes":[{"name":"Rollback","categories":["lunch"]},{"name":"Ungültiges Rezept","categories":[]}]})
+            token=(await call("import_begin",{"bytes":len(broken.encode())}))["token"]
+            await call("import_chunk",{"token":token,"index":0,"fragment":broken})
+            result=await call("import_commit",{"token":token})
+            self.assertIn("Ungültiges Rezept",result["error"])
+            self.assertEqual(len(store.request("get","2026-12-28",{})["recipes"]),173)
+            token=(await call("import_begin",{"bytes":100}))["token"]
+            await call("import_cancel",{"token":token})
+            self.assertIn("error",await call("import_chunk",{"token":token,"index":0,"fragment":"x"}))
+            await mod.async_unload_entry(hass,entry)
+            self.assertNotIn(mod.DOMAIN+"_import_transfers",hass.data)
 
     async def test_yaml_migration_preserves_existing_database_and_never_reimports(self):
         mod, Flow, panel, ws = self.load_integration()

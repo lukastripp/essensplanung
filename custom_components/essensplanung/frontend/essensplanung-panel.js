@@ -1,4 +1,4 @@
-/* Essensplanung v1.1.0 — full-page Home Assistant custom panel. */
+/* Essensplanung v1.1.1 — full-page Home Assistant custom panel. */
 (() => {
   const TAG = 'essensplanung-panel';
   if (customElements.get(TAG)) return;
@@ -42,6 +42,20 @@
   const bytes = n => n==null?'—':n<1024?nfmt(n)+' B':n<1048576?nfmt(n/1024)+' KiB':nfmt(n/1048576)+' MiB';
   const dateTime = v => v?new Date(v).toLocaleString('de-DE'):'—';
   const MAX_IMPORT_BYTES=8*1024*1024;
+  const IMPORT_DIRECT_BYTES=2*1024*1024;
+  const IMPORT_FRAGMENT_CHARS=256*1024;
+  const utf8Size=value=>new Blob([value]).size;
+  const errorText=(e,fallback)=>typeof e==='string'&&e?e:e?.message||e?.error?.message||(e?.code?'Fehlercode: '+e.code:fallback);
+  function importFragments(body) {
+    const parts=[];
+    for(let offset=0;offset<body.length;){
+      let end=Math.min(offset+IMPORT_FRAGMENT_CHARS,body.length);
+      // Do not split a surrogate pair (emoji/non-BMP code point).
+      if(end<body.length&&body.charCodeAt(end-1)>=0xd800&&body.charCodeAt(end-1)<=0xdbff)end--;
+      parts.push(body.slice(offset,end));offset=end;
+    }
+    return parts;
+  }
   const safePhoto = s => typeof s === 'string' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
   const HELP_SECTIONS = [
   {
@@ -98,7 +112,7 @@
       "Rezepte → Neues Rezept. Name, Kategorien (Frühstück/Mittag/Abend), Grundportionen, Zutaten (Menge | Einheit | Name), Zubereitung sowie optional Quelle, Foto, Energie je Portion, Zubereitungszeiten, tags und Geräte/Sammlungen eintragen.",
       "Mahlzeitenart auswählen: Kochen, schnell zu Hause, To-go oder Vorbereitung/Backen. Automatische Einstufungen sind Vorschläge. Für Frühstück zusätzlich Alltag, Wochenende oder Werktage einstellen.",
       "Vorhandene Rezeptfotos können als Anhang gespeichert werden; automatische Texterkennung ist nicht Bestandteil des Dashboards. Für Foto-/Screenshot-Import in einem separaten Chat die Rezeptimport-Startanweisung aus GitHub nutzen und die erzeugte JSON-Datei unter JSON importieren öffnen.",
-      "Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes importieren, Vorschau prüfen. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.",
+      "Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes (bis 500 Rezepte/8 MiB je Datei) importieren, Vorschau prüfen. Große Dateien werden automatisch in kleinen Paketen übertragen und gemeinsam gespeichert. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.",
       "Im Rezeptbuch suchen, nach Mahlzeitenart, Kategorie, Schlagwort, Gerät oder Sammlung filtern. Favoriten setzen, pro Person bewerten, Rezept als Variante duplizieren oder bearbeiten.",
       "Über JSON exportieren ausgewählte oder alle Rezepte herunterladen, bei Bedarf inklusive Fotos. Der Rezept-Export ist kein vollständiges Datenbank-Backup.",
       "Archivieren entfernt ein Rezept aus der neuen Auswahl, erhält historische Verknüpfungen. Archivierte Rezepte können reaktiviert werden. Löschen ist endgültig und entfernt die Verknüpfungen nach Bestätigung."
@@ -240,7 +254,45 @@
       }catch(e){this.diagnostics=null;this.message='Diagnose nicht erreichbar: '+(e.message||'Verbindung fehlgeschlagen');this.isError=true;}
       finally{this.busy=false;this.render();}
     }
-    async mutate(action,data={},close=true){if(this.busy)return false;this.busy=true;this.status('Speichern …');try{const result=await this.api(action,data);this.data=result;this.message=result.notice||'Gespeichert.';this.isError=false;if(close){this.releaseWake();this._editor=null;}this.pick=null;this.render();return true;}catch(e){this.status(e.message||'Speichern fehlgeschlagen.',true);return false;}finally{this.busy=false;}}
+    async mutate(action,data={},close=true){if(this.busy)return false;this.busy=true;this.status('Speichern …');try{const result=await this.api(action,data);this.data=result;this.message=result.notice||'Gespeichert.';this.isError=false;if(close){this.releaseWake();this._editor=null;}this.pick=null;this.render();return true;}catch(e){this.status(errorText(e,'Speichern fehlgeschlagen. Verbindung und Diagnose prüfen.'),true);return false;}finally{this.busy=false;}}
+    async importBatch(recipes,replace){
+      if(this.busy)return false;
+      const data={recipes,replace},body=JSON.stringify(data),size=utf8Size(body);
+      if(size<=IMPORT_DIRECT_BYTES)return this.mutate('import_recipes',data);
+      if(size>MAX_IMPORT_BYTES+65536){this.status('Importdatei zu groß. Bitte auf mehrere Dateien aufteilen.',true);return false;}
+      this.busy=true;const week=this.week;
+      const progress=this.shadowRoot.querySelector('#import-progress'),start=this.shadowRoot.querySelector('#import-start'),close=this.shadowRoot.querySelector('.dialoghead [data-act="close"]');
+      const report=(message,percent)=>{
+        this.status(message);
+        if(progress){progress.hidden=false;progress.textContent=message+' ('+percent+' %)';}
+      };
+      if(start)start.disabled=true;if(close)close.disabled=true;
+      let token=null,committing=false;
+      try{
+        report('Import wird vorbereitet …',0);
+        const begun=await this.api('import_begin',{bytes:size},week);
+        if(typeof begun?.token!=='string')throw Error('Import-Sitzung konnte nicht gestartet werden. Bitte Home Assistant aktualisieren und neu starten.');
+        token=begun.token;
+        const fragments=importFragments(body);
+        let sent=0;
+        for(let index=0;index<fragments.length;index++){
+          const result=await this.api('import_chunk',{token,index,fragment:fragments[index]},week);
+          sent+=utf8Size(fragments[index]);
+          if(result?.received!==sent||result?.next!==index+1)throw Error('Eine Importübertragung wurde nicht vollständig bestätigt.');
+          report('Rezepte und Bilder werden übertragen …',Math.min(99,Math.round(sent/size*100)));
+        }
+        committing=true;report('Alle Rezepte werden gespeichert …',100);
+        const result=await this.api('import_commit',{token},week);
+        token=null;this.data=result;this.message=result.notice||'Import abgeschlossen.';this.isError=false;
+        this._editor=null;this.pick=null;this.render();return true;
+      }catch(e){
+        const reason=errorText(e,'Verbindung zum Home Assistant unterbrochen.');
+        const uncertain=committing&&!['invalid_input','database_error'].includes(e?.code||e?.error?.code);
+        const message='Import fehlgeschlagen: '+reason+(uncertain?' Bitte Rezeptbestand prüfen und gegebenenfalls ohne Überschreiben erneut starten.':'');
+        this.status(message,true);if(progress){progress.hidden=false;progress.textContent=message;}
+        if(token){try{await this.api('import_cancel',{token},week);}catch{}}return false;
+      }finally{this.busy=false;if(start)start.disabled=false;if(close)close.disabled=false;}
+    }
     render(){
       const root=this.shadowRoot, d=this.data, oldScroll=root.querySelector('.scroll')?.scrollLeft||0;
       root.innerHTML=`<style>${CSS}</style><main class="panel-page">
@@ -249,7 +301,7 @@
         <nav class="tabs">${[['week','mdi:calendar-week','Wochenplan'],['today-view','mdi:calendar-today','Tagesansicht'],['recipes','mdi:book-open-page-variant-outline','Rezepte'],['shopping','mdi:cart-outline','Einkaufsliste'],['pantry','mdi:package-variant-closed','Vorräte'],['attendance','mdi:calendar-account-outline','Anwesenheit'],['help','mdi:book-open-variant','Anleitung'],['diagnostics','mdi:database-check-outline','Diagnose']].map(([key,i,label])=>`<button data-act="tab" data-key="${key}" class="${this.tab===key?'active':''}">${icon(i)} ${label}</button>`).join('')}</nav>
         <div class="statusline ${this.isError?'error':''}" role="status">${esc(this.message||'')}</div>
         ${this.tab==='help'?this.renderHelp():this.tab==='diagnostics'?this.renderDiagnostics():d?this.tab==='week'?this.renderWeek():this.tab==='today-view'?this.renderToday():this.tab==='pantry'?this.renderPantry():this.tab==='recipes'?this.renderRecipes():this.tab==='attendance'?this.renderAttendance():this.renderShopping():`<div class="loading">${this.message?'Noch keine Verbindung zur Integration.':'Wochenplan wird geladen …'} <button data-act="refresh">Erneut versuchen</button></div>`}
-        <div class="footer">Lokal gespeichert · SQLite · Version 1.1.0</div></main>${this._editor?this.renderDialog():''}`;
+        <div class="footer">Lokal gespeichert · SQLite · Version 1.1.1</div></main>${this._editor?this.renderDialog():''}`;
       const scroll=root.querySelector('.scroll');if(scroll)scroll.scrollLeft=oldScroll;
       const dialog=root.querySelector('dialog');if(dialog){if(this._editor?.type==='cook')dialog.classList.add('cook-dialog');dialog.showModal();const preview=root.querySelector('#photo-preview');if(preview&&safePhoto(this._editor?.photo)){preview.src=this._editor.photo;preview.hidden=false;}dialog.addEventListener('cancel',e=>{e.preventDefault();this.close();});}
     }
@@ -410,7 +462,7 @@
         </div><section class="diag-logs"><div class="row"><h3>Ereignisprotokoll</h3><span class="grow"></span><small>Letzte ${(d.logs||[]).length} Ereignisse · max. 150 · seit HA-Start</small></div><div class="diag-events">${(d.logs||[]).map(l=>`<div class="diag-event"><span class="sub">${esc(dateTime(l.time))}</span><strong class="${l.level==='error'?'error':l.level==='warning'?'warning-level':''}">${esc(({error:'Fehler',warning:'Warnung',info:'Info'})[l.level]||l.level)}</strong><span>${esc(l.message)}</span></div>`).join('')||'<p class="emptytext">Keine Ereignisse vorhanden.</p>'}</div><p class="sub" style="margin-top:10px">Nur Meldungen der Essensplanung; vollständige HA-Protokolle unter Einstellungen → System → Protokolle.</p></section>`;
     }
     show(e){if(e.type!=='cook')this.releaseWake();this._editor=e;this.render();if(e.type==='detail'&&e.recipe.has_photo){this.api('photo',{id:e.recipe.id}).then(result=>{if(this._editor!==e)return;const el=this.shadowRoot.querySelector('[data-photo-view]');const src=safePhoto(result.photo);if(el&&src){el.src=src;el.hidden=false;}}).catch(()=>{});}}
-    close(){this.releaseWake();this._editor=null;this.render();}
+    close(){if(this.busy&&this._editor?.type==='import-batch')return;this.releaseWake();this._editor=null;this.render();}
     meal(day,slot){return this.data.days.find(x=>x.day===day)?.meals[slot];}
     detail(r,day,slot){if(!r)return;const p=day?this.data.days.find(x=>x.day===day):null;const m=day?this.meal(day,slot):null;this.show({type:'detail',recipe:r,day,slot,portions:m?.cook_total||m?.demand||m?.portions||(p?Math.max(1,countEat(p,slot)):r.servings)});}
     renderDialog(){
@@ -460,7 +512,7 @@
       }else if(e.type==='import-batch'){
         title='Rezeptsammlung importieren';
         const names=new Set(this.data.recipes.map(r=>r.name.trim().toLowerCase()));
-        content=`<form data-form="import-batch"><p class="sub">${e.recipes.length} Rezepte erkannt. Vorhandene Rezepte werden standardmäßig übersprungen.</p><div class="selection-list">${e.recipes.map(r=>`<div>${esc(r.name)} ${names.has(r.name.trim().toLowerCase())?'<span class="tag">Vorhanden</span>':'<span class="tag">Neu</span>'}</div>`).join('')}</div><div class="checks"><label><input name="replace" type="checkbox"> Vorhandene Rezepte mit gleichem Namen aktualisieren</label></div><p class="sub">Wochenpläne bleiben erhalten. Bei einem Fehler wird der gesamte Import abgebrochen.</p><div class="dialogfooter"><button class="primary" type="submit">Import starten</button></div></form>`;
+        content=`<form data-form="import-batch"><p class="sub">${e.recipes.length} Rezepte erkannt. Vorhandene Rezepte werden standardmäßig übersprungen.</p><div class="selection-list">${e.recipes.map(r=>`<div>${esc(r.name)} ${names.has(r.name.trim().toLowerCase())?'<span class="tag">Vorhanden</span>':'<span class="tag">Neu</span>'}</div>`).join('')}</div><div class="checks"><label><input name="replace" type="checkbox"> Vorhandene Rezepte mit gleichem Namen aktualisieren</label></div><p class="sub">Große Sammlungen werden automatisch in kleinen Paketen übertragen und gemeinsam gespeichert. Wochenpläne bleiben erhalten. Bei einem Validierungsfehler wird der gesamte Import abgebrochen.</p><p id="import-progress" class="sub" role="status" hidden></p><div class="dialogfooter"><button id="import-start" class="primary" type="submit">Import starten</button></div></form>`;
       }else if(e.type==='generate'){
         title='Woche würfeln';content=`<form data-form="generate"><p class="sub">Pro Tag maximal eine aktiv gekochte Hauptmahlzeit, bevorzugt wenn möglichst viele zu Hause sind (bei Gleichstand abends). Die andere ist schnell oder To-go. Bei Abwesenheit wird eine mitnehmbare Mahlzeit bevorzugt bzw. verlangt, soweit Essensbedarf besteht. Alltagsfrühstück darf sich wiederholen; besondere Frühstücke haben am Wochenende Vorrang. Back- und Vorbereitungsrezepte werden nicht gewürfelt. Saison und geschützte Mahlzeiten bleiben berücksichtigt.</p><label class="formfield">Planungsprofil<select name="profile"><option value="balanced">Ausgewogen</option><option value="work">Arbeitswoche</option><option value="quick">Schnelle Küche</option><option value="holiday">Urlaub / Zeit zum Kochen</option><option value="pantry">Vorräte aufbrauchen</option></select></label><div class="checks"><label><input type="checkbox" name="apply_recurring" checked> Wiederholungen zuerst einplanen</label><label><input type="checkbox" name="use_leftovers"> Geplante freie Reste vom Vortag verwenden</label></div><label class="formfield">Modus<select name="mode"><option value="fill">Nur freie Felder füllen</option><option value="all">Einfache, nicht fixierte Mahlzeiten neu würfeln</option></select></label><label class="formfield">Gewünschter Abstand zwischen Wiederholungen<select name="gap">${[0,7,14,21,28,42,60].map(n=>`<option value="${n}" ${n===14?'selected':''}>${n} Tage</option>`).join('')}</select></label><p class="sub">Bei kleinem Rezeptbestand wird nur der Wiederholungsabstand gelockert, nicht die Mahlzeitenart oder Saison. Wenn passende Rezepte fehlen, bleiben Felder frei; beim Neuwürfeln können unpassende, nicht geschützte Felder geleert werden.</p><div class="dialogfooter"><button class="primary" type="submit">${icon('mdi:dice-multiple-outline')} Würfeln</button></div></form>`;
       }else if(e.type==='url-import'){
@@ -633,7 +685,7 @@
           if(r.season_mode!==undefined&&!['auto','all','prefer','only'].includes(r.season_mode))throw Error('Ungültige Saisonregel in '+r.name);if(r.season_months!==undefined&&(!Array.isArray(r.season_months)||r.season_months.some(m=>!Number.isInteger(m)||m<1||m>12)))throw Error('Ungültige Saisonmonate in '+r.name);if(['favorite','archived'].some(k=>r[k]!==undefined&&typeof r[k]!=='boolean'))throw Error('Ungültiger Favoriten-/Archivstatus in '+r.name);
           if(['instructions','url'].some(k=>r[k]!==undefined&&typeof r[k]!=='string'))throw Error('Ungültiges Textfeld in '+r.name);
           const key=r.name.trim().toLowerCase();if(seen.has(key))throw Error('Doppelter Rezeptname in der Datei: '+r.name);seen.add(key);
-          if(r.photo!==undefined&&r.photo!==''&&!safePhoto(r.photo))throw Error('Ungültiges Rezeptfoto.');
+          if(r.photo!==undefined&&r.photo!==''&&(!safePhoto(r.photo)||r.photo.length>2500000))throw Error('Ungültiges oder zu großes Rezeptfoto in '+r.name+'.');
         }
         if(batch){this.show({type:'import-batch',recipes:rs});return;}
         const r=rs[0],existing=this.data.recipes.find(x=>x.name.trim().toLowerCase()===r.name.trim().toLowerCase());
@@ -671,7 +723,7 @@
       else if(t==='shop-product'){this.mutate('shopping_product',{key:ed.item.key,category:f.get('category'),stock:f.has('stock'),shop:f.get('shop')||'',display_name:f.get('display_name')||ed.item.name,aliases:splitList(f.get('aliases')),week:this.week});}
       else if(t==='note'){const recipes=f.getAll('note_recipe_ids').map(Number).map(id=>({recipe_id:id,shopping:f.has('shopping_'+id),portions:f.get('prep_portions_'+id)?Number(f.get('prep_portions_'+id)):null}));const reminder=f.has('reminder_enabled')?{enabled:true,days_before:Number(f.get('reminder_days')),time:f.get('reminder_time'),recipients:f.getAll('reminder_recipients')}:null;this.mutate('day_note',{day:ed.day,note:f.get('note')||'',recipes,reminder});}
       else if(t==='export'){this.exportRecipes(f.getAll('export_id').map(Number),f.has('photos'));}
-      else if(t==='import-batch'){this.mutate('import_recipes',{recipes:ed.recipes,replace:f.has('replace')});}
+      else if(t==='import-batch'){this.importBatch(ed.recipes,f.has('replace'));}
       else if(t==='recipe'){
         if(ed.photoBusy){this.status('Bitte warten, das Foto wird noch verarbeitet.',true);return;}
         try{const categories=f.getAll('categories');if(!categories.length)throw Error('Bitte mindestens eine Kategorie auswählen.');

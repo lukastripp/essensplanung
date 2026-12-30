@@ -15,7 +15,7 @@ assert manifest["codeowners"] and manifest["documentation"] and manifest["issue_
 assert (component / "const.py").read_text().find(f'VERSION = "{version}"') >= 0
 assert f"Version {version}" in (component / "frontend" / "essensplanung-panel.js").read_text()
 assert all((component / p).is_file() for p in (
-    "__init__.py", "config_flow.py", "store.py", "sensor.py", "binary_sensor.py",
+    "__init__.py", "config_flow.py", "store.py", "import_transfer.py", "sensor.py", "binary_sensor.py",
     "calendar.py", "todo.py", "brand/icon.png", "translations/de.json", "translations/en.json"
 ))
 assert hacs["name"] == manifest["name"]

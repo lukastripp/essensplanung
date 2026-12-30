@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.1.0 · Deutsch
+Stand 1.1.1 · Deutsch
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -70,7 +70,7 @@ Das Rezeptbuch ist deine gemeinsame Grundlage für Planung und Einkauf.
 1. Rezepte → Neues Rezept. Name, Kategorien (Frühstück/Mittag/Abend), Grundportionen, Zutaten (Menge | Einheit | Name), Zubereitung sowie optional Quelle, Foto, Energie je Portion, Zubereitungszeiten, tags und Geräte/Sammlungen eintragen.
 2. Im Rezepteditor die Mahlzeitenart auswählen: Kochen, schnell zu Hause, To-go oder Vorbereitung/Backen. Automatisch erkannte Typen sind Vorschläge und können überschrieben werden. Für Frühstück zusätzlich Alltag, Wochenende oder Werktage wählen.
 3. Vorhandene Rezeptfotos können als Anhang gespeichert werden; automatische Texterkennung ist nicht Bestandteil des Dashboards. Für Foto-/Screenshot-Import in einem separaten Chat die Rezeptimport-Startanweisung aus GitHub nutzen und die erzeugte JSON-Datei unter JSON importieren öffnen.
-4. Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes importieren, Vorschau prüfen. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.
+4. Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes (bis 500 Rezepte/8 MiB je Datei) importieren, Vorschau prüfen. Große Dateien werden automatisch in kleinen Paketen übertragen und anschließend gemeinsam gespeichert. Bei einem Validierungsfehler wird der Rezeptname angezeigt, falls identifizierbar. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.
 5. Im Rezeptbuch suchen, nach Mahlzeitenart, Kategorie, Schlagwort, Gerät oder Sammlung filtern. Favoriten setzen, pro Person bewerten, Rezept als Variante duplizieren oder bearbeiten.
 6. Über JSON exportieren ausgewählte oder alle Rezepte herunterladen, bei Bedarf inklusive Fotos. Der Rezept-Export ist kein vollständiges Datenbank-Backup.
 7. Archivieren entfernt ein Rezept aus der neuen Auswahl, erhält historische Verknüpfungen. Archivierte Rezepte können reaktiviert werden. Löschen ist endgültig und entfernt die Verknüpfungen nach Bestätigung.

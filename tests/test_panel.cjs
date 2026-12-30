@@ -50,6 +50,14 @@ const hass={callWS:async q=>{
   if(q.action==='diagnostics')return {status:'ok',database:'essensplanung.sqlite3',sqlite_version:'3',schema:'3',checked_at:'2026-12-28T17:00:00Z',sizes:{database:4096,wal:0,shm:0},tables:[{name:'recipe',rows:2}],integrity:q.data.check?'ok':null,logs:[{level:'info',time:'2026-12-28T17:00:00Z',message:'SQLite bereit.'}]};
   if(q.action==='export_recipes')return {recipes:fakeData.recipes.filter(r=>q.data.ids.includes(r.id)).map(({id,has_photo,history,...r})=>r)};
   if(q.action==='import_recipes')return {...fakeData,notice:'Import abgeschlossen.'};
+  if(q.action==='import_begin')return {token:'mock-token'};
+  if(q.action==='import_chunk'){
+    const chunks=requests.filter(r=>r.action==='import_chunk'&&r.data.token===q.data.token);
+    return {received:chunks.reduce((n,r)=>n+Buffer.byteLength(r.data.fragment,'utf8'),0),next:q.data.index+1};
+  }
+  if(q.action==='import_commit')return {...fakeData,notice:'Großer Import abgeschlossen.'};
+  if(q.action==='import_cancel')return {cancelled:true};
+
   if(q.action==='meal'){
     const {slot,recipe_ids=[],kind='meal',title='',event_type='',note='',locked=false,portions=null}=q.data;
     fakeData.days[0].meals[slot]={recipe_id:recipe_ids[0]??null,recipe_ids,kind,title,event_type,note,locked,portions};
@@ -192,6 +200,17 @@ const hass={callWS:async q=>{
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(requests.at(-1).action,'import_recipes');
   assert.equal(requests.at(-1).data.replace,false);
+  const big=Array.from({length:173},(_,i)=>({name:'Demo '+i+' 😀',categories:['dinner'],ingredients:[],photo:'data:image/jpeg;base64,'+'A'.repeat(32000)}));
+  const beforeBig=requests.length;
+  assert.equal(await panel.importBatch(big,false),true);
+  const batch=requests.slice(beforeBig),begun=batch[0],parts=batch.filter(r=>r.action==='import_chunk');
+  assert.equal(begun.action,'import_begin');
+  assert.equal(batch.at(-1).action,'import_commit');
+  assert.ok(begun.data.bytes>4*1024*1024);
+  assert.ok(parts.every(r=>Buffer.byteLength(JSON.stringify(r),'utf8')<2*1024*1024));
+  assert.equal(parts.map(r=>r.data.fragment).join(''),JSON.stringify({recipes:big,replace:false}));
+  assert.equal(parts.reduce((n,r)=>n+Buffer.byteLength(r.data.fragment,'utf8'),0),begun.data.bytes);
+
   await click('import-recipe');
   uploadInput.files=[{size:100,text:async()=>JSON.stringify(collection.recipes[0])}];
   await uploadInput.onchange();

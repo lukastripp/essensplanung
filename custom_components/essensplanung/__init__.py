@@ -16,6 +16,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from .store import MealStore
+from .import_transfer import ImportTransfers, commit_transfer
 from .url_import import import_url
 
 from .const import DATABASE_FILE, DOMAIN, VERSION, PANEL_COMPONENT, PANEL_PATH, PANEL_URL, PLATFORMS
@@ -68,6 +69,7 @@ async def async_setup_entry(hass, entry):
 
     hass.data[DOMAIN] = store
     hass.data[DOMAIN + "_import_lock"] = asyncio.Lock()
+    hass.data[DOMAIN + "_import_transfers"] = ImportTransfers()
     panel_registered = False
     platforms_started = False
     try:
@@ -138,7 +140,7 @@ async def async_setup_entry(hass, entry):
 
 
 def _clear_runtime(hass):
-    for key in (DOMAIN, DOMAIN + "_native", DOMAIN + "_import_lock"):
+    for key in (DOMAIN, DOMAIN + "_native", DOMAIN + "_import_lock", DOMAIN + "_import_transfers"):
         hass.data.pop(key, None)
 
 
@@ -165,7 +167,7 @@ async def send_mobile(hass, service, message, title):
 @websocket_api.websocket_command({
     vol.Required("type"): "essensplanung/request",
     vol.Required("action"): vol.In(
-        ["get", "photo", "attendance", "attendance_import", "day_note", "meal", "move", "recipe", "archive", "generate", "settings", "diagnostics", "export_recipes", "import_recipes", "shopping_item", "shopping_product", "delete_recipe", "notify_services", "notify_test", "shopping_manual", "pantry", "recipe_rating", "duplicate_recipe", "template", "recurring", "kitchen_timer", "recipe_url"]
+        ["get", "photo", "attendance", "attendance_import", "day_note", "meal", "move", "recipe", "archive", "generate", "settings", "diagnostics", "export_recipes", "import_recipes", "import_begin", "import_chunk", "import_commit", "import_cancel", "shopping_item", "shopping_product", "delete_recipe", "notify_services", "notify_test", "shopping_manual", "pantry", "recipe_rating", "duplicate_recipe", "template", "recurring", "kitchen_timer", "recipe_url"]
     ),
     vol.Required("week"): cv.string,
     vol.Optional("data", default={}): dict,
@@ -178,6 +180,21 @@ async def ws_request(hass, connection, msg):
         connection.send_error(msg["id"], "not_ready", "Essensplanung ist noch nicht eingerichtet oder gerade nicht geladen.")
         return
     try:
+        if msg["action"] in ("import_begin", "import_chunk", "import_commit", "import_cancel"):
+            transfers = hass.data[DOMAIN + "_import_transfers"]
+            owner, week, data = connection.user.id, msg["week"], msg["data"]
+            action = msg["action"]
+            if action == "import_begin":
+                result = transfers.begin(owner, week, data.get("bytes"))
+            elif action == "import_chunk":
+                result = transfers.append(owner, week, data.get("token"), data.get("index"), data.get("fragment"))
+            elif action == "import_cancel":
+                result = transfers.cancel(owner, week, data.get("token"))
+            else:
+                parts = transfers.finish(owner, week, data.get("token"))
+                result = await hass.async_add_executor_job(commit_transfer, store, week, parts)
+            connection.send_result(msg["id"], result)
+            return
         if msg["action"] == "recipe_url":
             if not connection.user.is_admin:
                 raise ValueError("URL-Import ist aus Sicherheitsgründen für HA-Administratoren verfügbar.")

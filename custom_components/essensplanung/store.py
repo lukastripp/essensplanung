@@ -659,7 +659,10 @@ class MealStore:
             values = {k: r[k] for k in accepted if k in r}
             if existing:
                 values["id"] = existing["id"]
-            self.save_recipe(db, values)
+            try:
+                self.save_recipe(db, values)
+            except (ValueError, TypeError, KeyError) as err:
+                raise ValueError(f"Rezept „{name}“: {err}") from err
             saved += 1
         return f"{saved} Rezept(e) importiert, {skipped} vorhandene übersprungen."
 

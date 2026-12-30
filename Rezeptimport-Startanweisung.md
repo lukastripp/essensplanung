@@ -51,3 +51,5 @@ Ab v1.1.0 bitte auch die optionalen Felder im Objekt **details** ergänzen:
 - breakfast_rule: "everyday" (routinefähiges Alltagsfrühstück, z. B. Bircher, Müsli), "weekend" (besonderes Frühstück), "weekday" (nur Werktage, ausschließlich bei ausdrücklichem Wunsch) oder "auto" (unklar/nicht Frühstück).
 - Pure Backrezepte sind nicht das fertige Frühstück oder die Brotzeit. Nicht automatisch aus einem Brotbackrezept eine neue Brotzeit erfinden; nur die vom Nutzer gelieferten Rezepte importieren. Bei Unsicherheit auto verwenden.
 Die Felder sind optional und ändern nicht das Einzel-/Sammelformat. Beispiel: "details": {"meal_type": "to_go", "breakfast_rule": "auto"}.
+
+Ab Version 1.1.1 werden große Sammeldateien automatisch paketweise übertragen. Das Limit von 8 MiB gilt weiterhin je vollständiger JSON-Datei, nicht pro Rezept. Optionale Vorschaufotos als JPEG-Daten-URL im Feld photo (data:image/jpeg;base64,…) einbetten, vorzugsweise max. 500 px und klein komprimiert. Bei größeren Sammlungen mehrere Dateien erstellen; keine Fotos erfinden.

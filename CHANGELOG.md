@@ -1,5 +1,10 @@
 # Änderungen
 
+## 1.1.1 – Großer Rezeptimport mit Bildern
+- Große JSON-Sammlungen werden in kleinen, bestätigten WebSocket-Paketen übertragen und erst nach vollständiger Übertragung gemeinsam in SQLite gespeichert.
+- Fortschrittsanzeige, kontrollierte Import-Sitzungen mit Größen-/Zeitlimit und verständlichere Fehler einschließlich Rezeptname.
+- Rückwärtskompatibel mit bisherigen JSON-Dateien, unveränderte Datenbankstruktur.
+
 ## 1.1.0 – Alltagstauglicher Wochenplan
 - Maximal eine neue Kochmahlzeit pro Tag in Mittag/Abend; Auswahl nach Anwesenheit, bei Gleichstand abends.
 - Schnelle Mahlzeiten und To-go, separate Back-/Vorbereitungsrezepte, einstellbare Frühstücksregeln mit bewusst wiederholbaren Alltagsfrühstücken und Wochenendideen.

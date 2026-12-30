@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.1.1** korrigiert den Sammelimport großer JSON-Dateien mit Bildern: Ab 2 MiB wird die Sammlung in kleinen WebSocket-Paketen übertragen und erst nach vollständiger Übertragung gemeinsam gespeichert.
+
 **Version 1.1.0** plant maximal eine aufwendige Kochmahlzeit pro Tag, berücksichtigt To-go-Mahlzeiten bei Abwesenheit und unterscheidet Alltags- und Wochenendfrühstück. Back- und Vorbereitungsrezepte werden separat geplant. Bestehende Daten und alle bisherigen Funktionen bleiben erhalten.
 
 📖 **[Vollständige Schritt-für-Schritt-Anleitung](docs/HOWTO.md)** – auch direkt im Dashboard verfügbar.
@@ -239,7 +241,7 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 - **JSON importieren:** unverändertes Einzelrezeptformat (`rezept-import-vorlage.json`).
   Bestehende gleichnamige Rezepte können nach Bestätigung im Editor aktualisiert werden.
   Eine JSON-Sammlung (`{"schemaVersion":1,"recipes":[...]}` oder Array) zeigt
-  eine Vorschau und überspringt vorhandene Namen standardmäßig; optional aktualisieren.
+  eine Vorschau und überspringt vorhandene Namen standardmäßig; optional aktualisieren. Größere Sammlungen (bis 8 MiB je Datei) werden ab 1.1.1 automatisch paketweise übertragen; bei einem Validierungsfehler bleibt die gesamte Sammlung unverändert.
 - **JSON exportieren:** einzelne, mehrere oder alle Rezepte (inklusive archivierter)
   auswählen. Optional Rezeptfotos einschließen. Einzelobjekt bzw. Rezeptsammlung
   können wieder importiert werden. Maximal 500 Rezepte / 8 MiB je Datei.
