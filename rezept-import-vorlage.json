@@ -12,6 +12,12 @@
   "favorite": false,
   "details": {
     "meal_type": "cook",
-    "breakfast_rule": "auto"
+    "breakfast_rule": "auto",
+    "protein": null,
+    "carbs": null,
+    "fat": null,
+    "fiber": null,
+    "prepared_side": "",
+    "portable_leftovers": false
   }
 }

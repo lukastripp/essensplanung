@@ -53,3 +53,7 @@ Ab v1.1.0 bitte auch die optionalen Felder im Objekt **details** ergänzen:
 Die Felder sind optional und ändern nicht das Einzel-/Sammelformat. Beispiel: "details": {"meal_type": "to_go", "breakfast_rule": "auto"}.
 
 Ab Version 1.1.1 werden große Sammeldateien automatisch paketweise übertragen. Das Limit von 8 MiB gilt weiterhin je vollständiger JSON-Datei, nicht pro Rezept. Optionale Vorschaufotos als JPEG-Daten-URL im Feld photo (data:image/jpeg;base64,…) einbetten, vorzugsweise max. 500 px und klein komprimiert. Bei größeren Sammlungen mehrere Dateien erstellen; keine Fotos erfinden.
+
+### Optionale Ergänzungen ab 1.2.0
+
+Nur wenn im bereitgestellten Rezept tatsächlich bekannt: `calories` (kcal je Portion) und innerhalb `details` die Felder `protein`, `carbs`, `fat`, `fiber` (Gramm je Portion). Fehlende Werte nicht erfinden, leer lassen oder weglassen. `details.prepared_side` ist der exakte Name eines separat gepflegten vorbereiteten Beilagenrezepts; nur setzen, wenn diese Beilage nicht bereits in Zutaten und Nährwerten enthalten ist. `details.portable_leftovers` (true/false) nur bewusst setzen, wenn das vorbereitete Rezept zum Mitnehmen vorgesehen ist. Alte JSON-Dateien funktionieren unverändert.

@@ -368,3 +368,6 @@ const hass={callWS:async q=>{
   panel.disconnectedCallback();
   console.log('Full-page panel, sidebar toggle and shared settings contract passed.');
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+// Cumulative 1.2 UI contracts (browser clicks exercised in generate_preview.py).
+for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.0'])assert.ok(source.includes(needle),needle);

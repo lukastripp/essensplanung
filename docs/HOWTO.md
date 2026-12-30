@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.1.1 · Deutsch
+Stand 1.2.0 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -21,6 +21,12 @@ Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anlei
 - [11. Anwesenheit: Dienstplan importieren](#11-anwesenheit-dienstplan-importieren)
 - [12. Home-Assistant-Entitäten und Automationen](#12-home-assistant-entitäten-und-automationen)
 - [13. Diagnose, Datenschutz und Sicherung](#13-diagnose-datenschutz-und-sicherung)
+- [14. Ernährungsorientierung](#14-ernährungsorientierung--freiwillig-pro-person)
+- [15. Würfelalgorithmus im Detail](#15-so-entscheidet-der-würfelalgorithmus)
+- [16. Meal-Prep](#16-meal-prep-einmal-kochen-mehrfach-nutzen)
+- [17. Gefrierschrank und verknüpfte Vorbereitungen](#17-gefrierschrank-und-verknüpfte-vorbereitungen)
+- [18. Einkaufsoptimierung und Verbrauchsbuchung](#18-einkaufsoptimierung-und-vorratsbuchung)
+- [19. Update von 1.1.1](#19-update-von-111)
 
 ---
 
@@ -158,6 +164,100 @@ Die Integration fügt native Entitäten automatisch hinzu.
 3. Bei Startproblemen unter Einstellungen → Geräte & Dienste die Integration prüfen und HA-Systemprotokolle ansehen. Browser oder Companion-App bei einem Update neu laden. Keine DB löschen, wenn die Ansicht nicht erreichbar ist.
 4. Alle angemeldeten HA-Nutzer mit Panel-Zugriff können die gemeinsame Planung bearbeiten. SQLite liegt lokal außerhalb des www-Verzeichnisses. Die Diagnose ist kein SQL-Editor und verändert keine Daten.
 5. Fehler über GitHub Issues melden. Nur bereinigte Logs teilen, keine privaten Rezepte, Dienstpläne, Datenbanken, Tokens oder Zugangsdaten.
+
+## 14. Ernährungsorientierung – freiwillig, pro Person
+
+**Zahnrad → Einstellungen → Personen & Planung → Ernährungsorientierung.**
+
+- Selbst gewählten bzw. individuell empfohlenen Tagesrichtwert und optionalen Spielraum eintragen. Es gibt keine eingebauten Ernährungsvorgaben. Wie alle Haushaltsdaten sind die Profile lokal gespeichert und für Benutzer mit Zugriff auf das gemeinsame Panel sichtbar.
+- **Übersicht anzeigen** blendet unter dem Wochenplan und in der Tagesansicht die geplanten Werte ein. **Makronährstoffe anzeigen** ergänzt Protein, Kohlenhydrate, Fett und Ballaststoffe (g).
+- **Beim Würfeln berücksichtigen** schaltet eine begrenzte, symmetrische Gewichtung ein. Die Anzeige allein verändert den Algorithmus nicht. Der Richtwert ist keine Obergrenze; es werden keine Mahlzeiten oder Portionen zur Kalorienreduktion gestrichen.
+- Je Rezept kcal und Nährwerte immer für **eine Rezeptportion** erfassen (auch per JSON: `calories`, `details.protein`, `details.carbs`, `details.fat`, `details.fiber`). Fehlende Angaben leer lassen. Keine automatisch geschätzten Nährwerte.
+- Für jede mitessende Person wird eine Rezeptportion gezählt, auch wenn sie unterwegs ist. Wenn die Gesamtportionen manuell von der Personenanzahl abweichen und die Verteilung unklar ist, bleiben diese Werte unbekannt. Platzhalter und leere Zellen zählen nicht als null kcal. Die Tagesnotiz ist Vorbereitung und kein Verzehr.
+- Bekannte Teilsummen werden ausdrücklich als teilweise markiert; die Wochensumme ist nur der geplante, bekannte Bedarf. Sie enthält nicht automatisch andere Getränke, Snacks oder außer Haus gegessene, nicht verknüpfte Mahlzeiten.
+
+![Ernährungsprofile in der grafischen Einrichtung – fiktive Daten](preview/einstellungen.png)
+
+![Geplante Nährwerte unter dem Wochenplan – fiktive Daten](preview/ernaehrung.png)
+
+## 15. So entscheidet der Würfelalgorithmus
+
+![Würfeldialog mit Planungsprofilen und optionalen Regeln](preview/wuerfeln.png)
+
+| Stufe | Entscheidung |
+| --- | --- |
+| 1. Schutz | Fixierte, benannte oder zusammengesetzte Mahlzeiten, Ereignisse, verknüpfte Reste, Kochmengen und Vorratsreservierungen bleiben bestehen. Wiederholungen können vorher angewendet werden. |
+| 2. Bedarf | Essens-Teilnahme ist getrennt von Anwesenheit. Mitnehmen kann pro Person automatisch oder je Zelle abweichend eingestellt werden. |
+| 3. Kochslot | Maximal eine neue aktive Koch-Hauptmahlzeit pro Tag. Bevorzugt viele Anwesende, bei Gleichstand abends. Keine neu zu kochende Mahlzeit, wenn ein mitessender Teilnehmer unterwegs ist. |
+| 4. Geeignete Typen | Frühstücksregel, schnelle/To-go-Gerichte, Saison, Archivierung und Vorbereitungsrezepte werden berücksichtigt. Bei Abwesenheit ist für neue Snacks/To-go nur der passende Typ zugelassen. |
+| 5. Vorbereitet | Optional vorhandene freie Chargen bzw. geeignete Reste aus früheren Mahlzeiten; optional zusätzliche Portionen für den Folgetag. Bestandsgerichte sind bereits vorbereitet und müssen nicht erneut saisonal produziert werden. |
+| 6. Wiederholung | Bei Hauptgerichten möglichst ungenutzte/nicht kürzlich geplante Rezepte. Bei kleinem Bestand wird nur der Wiederholungsabstand gelockert. Alltagsfrühstück darf wiederkehren. |
+| 7. Gewichtung | Favoriten, Bewertungen mitessender Personen, Saisonpräferenz, Planungsprofil, gemessene Vorräte, aktive Arbeitszeit und optional frische Zutaten sowie Ernährungsorientierung. |
+| 8. Auswahl | Gewichteter Zufall statt starrer Optimierung. Kein passendes Rezept? Die Mahlzeit bleibt offen. Bei bewusstem Neuwürfeln können unpassende ungeschützte Rezepte geleert werden. |
+
+**Zeitbudget:** Zahnrad → Planungsregeln → aktive Arbeitszeit pro Wochentag. Bekannte Zeiten bis zur bevorzugten Tagesarbeitszeit bekommen mehr Gewicht, längere weiterhin eine Chance. Reine Ruhezeit zählt nicht zum aktiven Budget. Die Profile Schnelle Küche/Arbeitswoche/Urlaub berücksichtigen zudem die bekannten Gesamtzeiten. Es handelt sich nicht um ein garantiertes Zeitlimit.
+
+![Planungsregeln und Tages-Zeitbudgets](preview/planungsregeln.png)
+
+**Ernährungsorientierung:** Wenn ein Tageswert für alle anderen vorgesehenen Mahlzeiten bekannt ist, wird die Tagesprojektion verwendet. Sonst dient eine gleichmäßig auf die vorgesehenen Mahlzeiten verteilte Orientierung als grobe Gewichtung. Der Einfluss ist begrenzt, fehlende Kandidaten-Nährwerte bleiben neutral. Kein Ausgleich über mehrere Tage, keine Portionsänderung und keine Optimierung auf möglichst wenige kcal.
+
+**Frische Zutaten:** Überschneidungen innerhalb von drei Tagen erhalten optional ein Zusatzgewicht. Keine automatische Schätzung von Packungsgrößen oder Lagerfähigkeit. Bereits geplante und während des Laufs ausgewählte Mahlzeiten werden berücksichtigt.
+
+**Persönliche Bewertungen:** Rezept öffnen → Bewerten → Person und 1–5 Sterne wählen. Bewertungsgewicht wird aus den mitessenden aktiven Personen gebildet. Nicht bewertete Rezepte bleiben neutral. Die Rezeptstatistik zählt vergangene und anstehende **Planungseinträge**, nicht gegessene Mahlzeiten. Im Rezeptbuch nach selten/nie, zuletzt oder häufig geplant sortieren.
+
+![Rezepteditor – Nährwerte, Mahlzeitenart und vorbereitete Beilage](preview/rezept-einstellungen.png)
+
+## 16. Meal-Prep: einmal kochen, mehrfach nutzen
+
+1. Im Mahlzeiteneditor **Kochmenge insgesamt** setzen, z. B. vier Portionen statt zwei.
+2. Am nächsten Tag die Mahlzeit öffnen, unter **Reste aus einer früheren Mahlzeit** die Quelle auswählen. Die verknüpfte Mahlzeit übernimmt die Rezepte, die Einkaufsliste zählt nur die Kochquelle.
+3. Im Würfeldialog **Geplante freie Reste vom Vortag verwenden** ankreuzen, um vorhandene freie Portionen vorzuziehen.
+4. **Beim neuen Kochen gleich Portionen für den Folgetag einplanen** kann für eine neu gewürfelte Kochmahlzeit eine Restemahlzeit am Folgetag verknüpfen; die Quellkochmenge erhöht sich entsprechend. Es werden nur passende freie Felder verwendet; manuelle geschützte Mahlzeiten bleiben unverändert.
+5. Mitnehmbar sind To-go-Gerichte bzw. Rezepte, in denen ausdrücklich **Vorbereitete Portionen / Reste mitnehmbar** gesetzt ist. Bitte Lagerfähigkeit, sichere Aufbewahrung und Transport selbst prüfen.
+
+![Mahlzeiteneditor – Kochmenge, Reste und Vorratsreservierung](preview/mealprep.png)
+
+## 17. Gefrierschrank und verknüpfte Vorbereitungen
+
+**Vorräte → Vorbereitete Portionen → Charge hinzufügen.**
+
+- Rezept, Portionenbestand, Lagerort und Bereit-ab-Datum erfassen; optional ein selbst festgelegtes Lagerdatum. Es existiert keine automatisch berechnete Haltbarkeit.
+- Im Mahlzeiteneditor eine vorbereitete Charge wählen. Das zugehörige Rezept wird ergänzt. Wenn beispielsweise zwei Portionen reserviert werden, sinkt der freie Bestand um zwei; erfasste Menge und Lagerort ändern sich erst nach bestätigter Entnahme. Reservierungen gelten über Wochen hinweg.
+- Nur reservierte Portionen dieses Rezepts werden aus dem Einkaufsbedarf herausgenommen. Alle weiteren Rezepte derselben Mahlzeit bleiben im Einkauf. Ein geänderter Bedarf wird als Hinweis sichtbar; fehlende Portionen verbleiben auf der Einkaufsliste.
+- **Entnahme bestätigen** ist eine ausdrückliche Buchung in der Mahlzeit nach tatsächlicher Entnahme. Sie kann rückgängig gemacht werden. Keine automatische Abbuchung beim Würfeln, Öffnen der Woche oder Ablauf eines Datums.
+- Chargen mit belegten oder gebuchten Mahlzeiten bleiben referenziert. Beim Löschen zuerst Verknüpfungen lösen (gebuchte Entnahmen bewusst rückbuchen, wenn sie fehlerhaft waren); ansonsten stehen sie als Historie zur Verfügung.
+- Wenn im Würfeldialog Vorratsnutzung aktiv ist, können passende, verfügbare vorbereitete Gerichte und verknüpfte Beilagen automatisch in freien Mahlzeiten reserviert werden. Backwaren allein sind weiterhin keine automatisch gewürfelte Mahlzeit.
+
+### Beispiel: Mittwoch Brot backen, Donnerstag Brotzeit
+
+1. Unter **Tagesnotiz** am Mittwoch das Brotrezept verknüpfen, z. B. vier Rezeptportionen und „Auf Einkaufsliste“.
+2. Die Tagesnotiz speichern, dort das verknüpfte Brotrezept öffnen, **Als Charge vorbereiten** wählen. Datum und Portionen bestätigen; „Noch nicht zubereitet“ gesetzt lassen.
+3. Brotzeit-Rezept (Aufstrich, Käse oder Belag) ohne das Brot selbst erfassen. Unter **Vorbereitete Beilage** das Brotrezept wählen. Bei Bedarf das Brotrezept als mitnehmbaren vorbereiteten Rest markieren.
+4. Im Wochenplan Würfeln mit vorbereiteten Portionen aktivieren. Wenn das Brotzeit-Rezept gewählt wird und die Charge genug freie Portionen hat, wird die Beilage hinzugefügt und reserviert. Alternativ im Mahlzeiteneditor manuell auswählen.
+5. Nach dem Backen unter Vorräte die Charge öffnen und „Noch nicht zubereitet“ abwählen. Nach Entnahme im Mahlzeiteneditor buchen. Die ursprüngliche Einkaufsmenge aus der Tagesnotiz wird nicht doppelt gezählt.
+
+**Wichtig:** Das Hauptrezept soll die separate Beilage nicht bereits in Zutaten und Nährwerten enthalten. Andernfalls würden beide gezählt. Ist keine Charge vorhanden, bleibt das Hauptrezept allein planbar; geplante Beilagen ggf. manuell ergänzen.
+
+![Vorbereitete Portionen, Gefrierschrank und Rohvorräte](preview/vorraete.png)
+
+![Charge mit geplanter Vorbereitung und Lagerort](preview/charge.png)
+
+## 18. Einkaufsoptimierung und Vorratsbuchung
+
+- Im Zahnrad **Überschneidende frische Zutaten bevorzugen** aktivieren. Im Würfeldialog pro Lauf an-/abwählen.
+- Die Einkaufsliste hat weiterhin Produktgruppen, Einkaufsorte, Grundvorrat, Synonyme, Gesamtbedarf, konkrete Einkaufsmenge und Einzelquellen. Die Quellen machen nachvollziehbar, für welche Mahlzeiten das Produkt eingeplant wurde.
+- Gemessene Vorräte mit Mindestreserve und passender Einheit werden abgezogen. Liegt ein eingetragenes Lagerdatum vor der letzten geplanten Verwendung, wird der Bestand zur Prüfung markiert und konservativ in der Einkaufsliste berücksichtigt. Das Datum bewertet nicht die tatsächliche Lebensmittelsicherheit.
+- Im Vorräte-Tab **Verbrauch buchen** für mengenmäßig erfasste Produkte verwenden. Der gebuchte Verbrauch wird von der Menge abgezogen, nicht aus früheren Planungen entfernt. Einkauf und Rezepte führen nicht automatisch zu einer Mengenbuchung.
+- Für vorbereitete Portionen erfolgt die separate Entnahmebuchung in der Mahlzeit, nicht zusätzlich als Rohstoffverbrauch.
+
+![Wochenplan auf dem Smartphone (fiktive Daten)](preview/mobil.png)
+
+## 19. Update von 1.1.1
+
+1. Backup erstellen (inkl. `essensplanung.sqlite3`).
+2. Version 1.2.0 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv von Schema 5 auf 6 migriert. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
+3. Dashboard neu laden. Neue Ernährungsprofile, Zeitbudgets, Vorratsnutzung und automatische Mehrportionen sind optional; es werden keine bestehenden Pläne automatisch neu gewürfelt.
+4. Einstellungen und Rezepte bei Bedarf pflegen. Die JSON-Importstruktur bleibt kompatibel, einschließlich großer Sammlungen mit Bildern aus 1.1.1.
 
 ## Importvorlagen
 

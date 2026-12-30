@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.2.0 – großes Stable-Update:** freiwillige individuelle Ernährungsprofile mit geplanter Tages-/Wochenübersicht, Meal-Prep und vorbereitete Portionen im Gefrierschrank/Kühlschrank, persönliche Bewertungsgewichtung, Rezeptstatistiken, Zeitbudgets, verknüpfte Vorbereitungsrezepte und intelligente Einkaufsoptimierung. Alle neuen Funktionen sind grafisch bedienbar; die vorhandene SQLite-Datenbank wird automatisch auf Schema 6 erweitert.
+
 **Version 1.1.1** korrigiert den Sammelimport großer JSON-Dateien mit Bildern: Ab 2 MiB wird die Sammlung in kleinen WebSocket-Paketen übertragen und erst nach vollständiger Übertragung gemeinsam gespeichert.
 
 **Version 1.1.0** plant maximal eine aufwendige Kochmahlzeit pro Tag, berücksichtigt To-go-Mahlzeiten bei Abwesenheit und unterscheidet Alltags- und Wochenendfrühstück. Back- und Vorbereitungsrezepte werden separat geplant. Bestehende Daten und alle bisherigen Funktionen bleiben erhalten.
@@ -22,7 +24,20 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
 *Original-Frontend mit neutraler Demo-Datenbank gerendert, keine persönlichen Planungsdaten.*
 
-[Rezeptbuch](docs/preview/rezepte.png) · [Einkaufsliste](docs/preview/einkaufsliste.png) · [Integrierte Anleitung](docs/preview/anleitung.png)
+### Dashboard kennenlernen
+
+| Ansicht | Was sie zeigt |
+| --- | --- |
+| [Ernährungsübersicht](docs/preview/ernaehrung.png) | Geplante Werte pro Person und Tag; unbekannte Werte ausdrücklich markiert. |
+| [Personen & Einstellungen](docs/preview/einstellungen.png) · [Zeitbudgets](docs/preview/planungsregeln.png) | Freiwillige Richtwerte, Mitnehmen, Zeitbudgets und Planungseinstellungen. |
+| [Woche würfeln](docs/preview/wuerfeln.png) | Planungsprofile, Wiederholungsabstand, Vorkochen, Vorratsnutzung und frische Zutaten. |
+| [Rezeptbuch](docs/preview/rezepte.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, Statistik, Mahlzeitenart, Nährwerte und vorbereitete Beilagen. |
+| [Meal-Prep](docs/preview/mealprep.png) | Kochmengen, Reste und Reservierung vorbereiteter Portionen. |
+| [Vorräte](docs/preview/vorraete.png) · [Charge](docs/preview/charge.png) | Grundvorräte/Mengen und vorbereitete Portionen mit Lagerort und Reservierungen. |
+| [Einkaufsliste](docs/preview/einkaufsliste.png) | Kategorien, Wochenbedarf und Herkunft pro Zutat. |
+| [Integrierte Anleitung](docs/preview/anleitung.png) · [Mobil](docs/preview/mobil.png) | Schritt-für-Schritt-Hilfe im Dashboard. |
+
+**[Algorithmus im Detail](docs/HOWTO.md#15-so-entscheidet-der-würfelalgorithmus)** · [Meal-Prep & Gefrierschrank](docs/HOWTO.md#16-meal-prep-einmal-kochen-mehrfach-nutzen) · [Ernährungsorientierung](docs/HOWTO.md#14-ernährungsorientierung--freiwillig-pro-person)
 
 - Wochenplan für 1–20 Personen, Anwesenheit, Mitnehmen, Reste und Vorbereitung.
 - Rezeptbuch mit JSON-/URL-Import, Fotos, Saisonregeln, Mahlzeitenarten und Kochmodus.
@@ -70,7 +85,7 @@ wie oben ab Schritt 5 durchführen. Das Frontend ist bereits enthalten;
 3. Home Assistant neu starten. Der bisherige Eintrag `essensplanung:` wird
    einmalig automatisch als Home-Assistant-Konfigurationseintrag übernommen.
    Die bestehende Datenbank wird weiterverwendet; ältere Schemas 1–4 werden
-   transaktional auf Schema 5 erweitert.
+   transaktional auf Schema 6 erweitert.
 4. Einstellungen → Geräte & Dienste: **Essensplanung** prüfen. Das Panel lädt
    seine gebündelte JavaScript-Datei automatisch; Browser/App ggf. neu laden.
 
@@ -482,7 +497,7 @@ Anwesenheit importiert wurde. Bestehende Haushalte werden nicht neu befüllt.
   Transaktions-Rollback), lesende Diagnose, fehlende DB und begrenzte Logs.
 - SQLite-Tests für Startplan, Persistenz, Portionsskalierung, Eingabeprüfung,
   Foto-Speicher, Archiv, Würfeln, Anwesenheit je Mahlzeit, Tages-Schnellwahl,
-  Schema-1/2/3/4-Upgrade auf Schema 5, Fixieren, Drag-&-Drop-Verschiebelogik,
+  Schema-1/2/3/4/5-Upgrade auf Schema 6, Fixieren, Drag-&-Drop-Verschiebelogik,
   zusammengesetzte Mahlzeiten, Platzhalter, Vorbereitung und 28-Tage-Anwesenheitsimport.
 - Zusätzliche Tests für dynamische Personen, Einkaufsmengen und Vorräte, Wochenstatus,
   Saisonregeln, Rezeptlöschung und persistente Reminder mit Wiederholungsversuchen;

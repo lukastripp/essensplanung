@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.2.0 – Smart Meal Planning (kumulatives Stable-Update)
+- Freiwillige Ernährungsprofile je Person; bekannte kcal/Makronährstoffe pro Rezeptportion, Tages-/Wochenübersicht mit Abdeckungskennzeichnung. Optionale symmetrische, begrenzte Planungspräferenz statt Diätlimit.
+- Weiterentwickeltes Meal-Prep mit automatisch verknüpften Folgetagesportionen auf Wunsch; portable Reste ausdrücklich kennzeichnen.
+- Vorbereitete Chargen mit Lagerort, Verfügbarkeit, optionalem Lagerdatum, wochenübergreifenden Reservierungen und bestätigter/reversibler Entnahme. Geplante Chargen aus Tagesnotizen und vorbereitete Rezeptbeilagen.
+- Persönliche Bewertungen der beteiligten Personen, Rezeptstatistik und zusätzliche Sortierung; individuelles Tages-Zeitbudget für aktive Arbeitszeit.
+- Optionaler Frische-Zutaten-Abgleich, Lagerdatum-Hinweis und manuelle Verbrauchsbuchung für Rohvorräte.
+- SQLite-Schema 6, additive transaktionale Migration; bestehende JSON-Importe einschließlich Bildpaketen unverändert.
+- Erweiterte integrierte Anleitung, ausführliche GitHub-Anleitung und echte gerenderte Demo-Screenshots.
+
 ## 1.1.1 – Großer Rezeptimport mit Bildern
 - Große JSON-Sammlungen werden in kleinen, bestätigten WebSocket-Paketen übertragen und erst nach vollständiger Übertragung gemeinsam in SQLite gespeichert.
 - Fortschrittsanzeige, kontrollierte Import-Sitzungen mit Größen-/Zeitlimit und verständlichere Fehler einschließlich Rezeptname.

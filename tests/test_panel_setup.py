@@ -129,7 +129,7 @@ class TestPanelSetup(unittest.IsolatedAsyncioTestCase):
             panel_custom.async_register_panel.assert_awaited_once_with(
                 hass,webcomponent_name="essensplanung-panel",frontend_url_path="essensplanung",
                 sidebar_title="Essensplanung",sidebar_icon="mdi:silverware-fork-knife",
-                module_url="/essensplanung_static/essensplanung-panel.js?v=1.1.1",
+                module_url="/essensplanung_static/essensplanung-panel.js?v=1.2.0",
                 require_admin=False,embed_iframe=False,config={})
             ws.async_register_command.assert_called_once_with(hass,mod.ws_request)
             hass.config_entries.async_forward_entry_setups.assert_awaited_once_with(entry,mod.PLATFORMS)
@@ -221,6 +221,7 @@ class TestPanelSetup(unittest.IsolatedAsyncioTestCase):
             entry=self.entry(result["data"])
             self.assertTrue(await mod.async_setup_entry(hass,entry))
             new=hass.data[mod.DOMAIN]
+            new.today=old.today
             with new.connect() as db:
                 self.assertEqual(contents,{table:[tuple(row) for row in db.execute(f'SELECT * FROM "{table}"')] for table in tables})
             self.assertEqual(new.request("get",week,{})["recipes"],before["recipes"])
