@@ -180,7 +180,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Woche würfeln",exact=True).click()
     page.locator("dialog").screenshot(path=str(output/"wuerfeln.png"),animations="disabled")
     page.get_by_role("button",name="Schließen",exact=True).click()
-    page.locator('[data-act="edit-meal"][data-day="2026-12-31"][data-slot="lunch"]').click()
+    page.locator('[data-act="edit-meal"][data-day="2026-12-31"][data-slot="lunch"][title="Mahlzeit bearbeiten"]').click()
     page.locator('select[name="prepared_id"]').scroll_into_view_if_needed()
     page.locator("dialog").screenshot(path=str(output/"mealprep.png"),animations="disabled")
     assert page.locator('select[name="prepared_id"]').input_value()==bread_id
