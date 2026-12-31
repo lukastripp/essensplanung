@@ -39,7 +39,7 @@ console.log(JSON.stringify(map));
 # exercises the actual UI without using those assets or publishing screenshots.
 if os.environ.get("EP_PREVIEW_SMOKE") == "1":
     icon_paths = "{}"
-    output = root.parent / "preview-smoke-v1.2.0"
+    output = root.parent / "preview-smoke-v1.2.1"
     output.mkdir(exist_ok=True)
 else:
     icon_paths = subprocess.check_output(
@@ -144,6 +144,13 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     request("pantry",{"name":"Weizenmehl","quantity":2.5,"unit":"kg","minimum":0.5,"status":"enough"})
     request("pantry",{"name":"Paprika","quantity":2,"unit":"Stk","best_before":"2027-01-02","status":"unknown"})
     request("recipe_rating",{"id":soup["id"],"person":"a","rating":5})
+    for name,pid,rating in [("Porridge","a",4),("Brotzeit mit Käse","b",1),("Gemüse-Curry","b",5),("Bircher-Müsli","a",4)]:
+        request("recipe_rating",{"id":by_name[name]["id"],"person":pid,"rating":rating})
+    # Demonstrate genuine stored dates and the truthful unknown state of migrated recipes.
+    with store.connect(True) as db:
+        db.execute("UPDATE recipe SET created_at='2026-12-28T10:00:00+00:00' WHERE id%3=0")
+        db.execute("UPDATE recipe SET created_at='2026-12-30T15:00:00+00:00' WHERE id%3=1")
+        db.execute("UPDATE recipe SET created_at=NULL WHERE id%3=2 OR name='Porridge'")
     request("shopping_manual", {"name":"Küchenrolle","quantity":2,"unit":"Stk"})
     # Use the standard installed Chrome on GitHub runners if available.
     chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable") or shutil.which("chromium")
@@ -178,6 +185,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     settings=request("get",{})["settings"]
     assert settings["people"][0]["nutrition"]["target"]==2450 and settings["planning"]["time_budgets"][0]==45
     page.get_by_role("button",name="Woche würfeln",exact=True).click()
+    page.locator('select[name="recipe_pool"]').select_option("rated")
     page.locator("dialog").screenshot(path=str(output/"wuerfeln.png"),animations="disabled")
     page.get_by_role("button",name="Schließen",exact=True).click()
     page.locator('[data-act="edit-meal"][data-day="2026-12-31"][data-slot="lunch"][title="Mahlzeit bearbeiten"]').click()
@@ -202,6 +210,19 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Rezepte",exact=True).click()
     page.locator(".recipegrid").wait_for()
     page.screenshot(path=str(output/"rezepte.png"),animations="disabled")
+    page.get_by_role("button",name="Liste",exact=True).click()
+    page.locator(".recipe-list").wait_for()
+    page.locator("#recipe-sort").select_option("newest")
+    assert page.get_by_role("columnheader",name="Hinzugefügt am").is_visible()
+    page.screenshot(path=str(output/"rezepte-liste.png"),animations="disabled")
+    page.locator("#recipe-favorites").select_option("rated")
+    assert page.locator(".recipe-list tbody tr").count()==5
+    page.screenshot(path=str(output/"rezepte-favoriten.png"),animations="disabled")
+    page.locator("#recipe-added").select_option("unknown")
+    assert page.locator(".recipe-list tbody").get_by_text("Unbekannt",exact=True).count()>0
+    page.locator("#recipe-added").select_option("all")
+    page.locator("#recipe-favorites").select_option("all")
+    page.get_by_role("button",name="Kacheln",exact=True).click()
     page.get_by_role("button",name="Einkaufsliste",exact=True).click()
     page.locator(".shop-page").wait_for()
     page.screenshot(path=str(output/"einkaufsliste.png"),animations="disabled")
@@ -225,6 +246,11 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Wochenplan",exact=True).click()
     page.locator(".nutrition-panel").wait_for()
     page.screenshot(path=str(output/"mobil.png"),animations="disabled")
+    page.get_by_role("button",name="Woche würfeln",exact=True).click()
+    page.locator('select[name="recipe_pool"]').select_option("rated")
+    page.get_by_role("button",name="Würfeln",exact=True).click()
+    page.locator("dialog").wait_for(state="hidden")
+    assert "Nur Favoriten" in page.locator("essensplanung-panel").inner_text() or page.get_by_text("Nur Favoriten:",exact=False).count()>0
     assert not errors, errors
     browser.close()
     print("Expanded real dashboard previews and interactive smoke checks with synthetic data succeeded.")

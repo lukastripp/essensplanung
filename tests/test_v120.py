@@ -161,7 +161,112 @@ class Upgrade120(unittest.TestCase):
         self.store.initialize()
         x=self.call()
         self.assertEqual(x["days"][0]["meals"]["lunch"]["recipe_id"],r["id"])
-        self.assertEqual(self.store.diagnostics()["schema"],"6")
+        self.assertEqual(self.store.diagnostics()["schema"],"7")
         self.assertFalse(x["settings"]["people"][0]["nutrition"])
         self.assertEqual(x["prepared_batches"],[])
+
+    def test_rated_pool_single_person_any_rating_and_legacy_marks(self):
+        rated=self.recipe("Rated warm")
+        unrated=self.recipe("Only manual favorite")
+        self.call("recipe",{**unrated,"favorite":True})
+        quick=self.recipe("Rated quick","to_go")
+        self.call("recipe_rating",{"id":rated["id"],"person":"a","rating":1})
+        self.call("recipe_rating",{"id":quick["id"],"person":"b","rating":5})
+        # Both rated recipes are eligible even when only the other person eats.
+        self.call("attendance",{"day":self.week,"slot":"lunch","person":"b","home":False})
+        x=self.call("generate",{"recipe_pool":"rated","fill_only":False})
+        for d in x["days"]:
+            self.assertEqual(d["meals"]["lunch"]["recipe_id"],quick["id"])
+            self.assertEqual(d["meals"]["dinner"]["recipe_id"],rated["id"])
+        self.assertIn("Nur Favoriten",x["notice"])
+        self.call("recipe_rating",{"id":rated["id"],"person":"b","rating":4})
+        self.call("recipe_rating",{"id":rated["id"],"person":"a","rating":0})
+        x=self.call("generate",{"recipe_pool":"rated","fill_only":False})
+        self.assertEqual(x["days"][0]["meals"]["dinner"]["recipe_id"],rated["id"])
+        self.call("recipe_rating",{"id":rated["id"],"person":"b","rating":0})
+        x=self.call("generate",{"recipe_pool":"rated","fill_only":False})
+        self.assertTrue(all(d["meals"]["dinner"]["recipe_id"]!=rated["id"] for d in x["days"]))
+        self.call("recipe_rating",{"id":quick["id"],"person":"b","rating":0})
+        previous=self.call()
+        with self.assertRaisesRegex(ValueError,"Keine bewerteten"):
+            self.call("generate",{"recipe_pool":"rated","fill_only":False})
+        self.assertEqual(previous,self.call())
+        with self.assertRaisesRegex(ValueError,"Unbekannte Rezept-Auswahl"):
+            self.call("generate",{"recipe_pool":"bogus"})
+        # Default pool still includes the whole book.
+        captured=[]
+        def choose(items,weights,k):
+            captured.extend(r["id"] for r in items)
+            return [items[0]]
+        with patch.object(mod.random,"choices",side_effect=choose):
+            self.call("generate",{"fill_only":False,"target":{"day":self.week,"slot":"dinner"}})
+        self.assertIn(unrated["id"],captured)
+
+    def test_favorite_pool_never_falls_back_to_unrated_or_excluded(self):
+        rated=self.recipe("Favorite","cook")
+        quick=self.recipe("Unrated sandwich","to_go")
+        prep=self.recipe("Rated bread","prep")
+        archived=self.recipe("Rated archived","to_go")
+        seasonal=self.recipe("Rated seasonal","to_go")
+        self.call("archive",{"id":archived["id"],"archived":True})
+        self.call("recipe",{**seasonal,"season_mode":"only","season_months":[7]})
+        for r in (rated,prep,archived,seasonal):
+            self.call("recipe_rating",{"id":r["id"],"person":"a","rating":3})
+        self.meal(self.week,"lunch",quick,locked=True)
+        x=self.call("generate",{"recipe_pool":"rated","fill_only":False})
+        self.assertEqual(x["days"][0]["meals"]["lunch"]["recipe_id"],quick["id"])
+        self.assertEqual(x["days"][0]["meals"]["dinner"]["recipe_id"],rated["id"])
+        self.assertTrue(all(d["meals"]["lunch"]["recipe_id"] is None for d in x["days"][1:]))
+        self.assertIn("Favoritenfilter",x["notice"])
+
+    def test_rated_pool_applies_to_stock_and_leftovers(self):
+        favorite=self.recipe("Favorite snack","to_go")
+        stock=self.recipe("Unrated prepared","to_go")
+        leftover=self.recipe("Unrated cooked",portable_leftovers=True)
+        self.call("recipe_rating",{"id":favorite["id"],"person":"a","rating":1})
+        self.batch(stock)
+        self.meal(self.week,"dinner",leftover,cook_portions=4)
+        x=self.call("generate",{"recipe_pool":"rated","use_prepared":True,"use_leftovers":True,"target":{"day":"2027-01-05","slot":"lunch"}})
+        row=x["days"][1]["meals"]["lunch"]
+        self.assertEqual(row["recipe_id"],favorite["id"])
+        self.assertIsNone(row["prepared_id"])
+        self.assertIsNone(row["source_day"])
+        self.call("recipe_rating",{"id":stock["id"],"person":"b","rating":2})
+        x=self.call("generate",{"recipe_pool":"rated","use_prepared":True,"target":{"day":"2027-01-06","slot":"lunch"}})
+        self.assertEqual(x["days"][2]["meals"]["lunch"]["recipe_id"],stock["id"])
+
+    def test_added_date_all_creation_paths_and_preserved_on_update(self):
+        r=self.recipe("New recipe")
+        self.assertIsNotNone(r["created_at"])
+        self.assertIsNotNone(mod.datetime.fromisoformat(r["created_at"]).tzinfo)
+        # Explicit imported fields cannot forge the local creation date.
+        self.call("import_recipes",{"recipes":[{"name":"Import","categories":["dinner"],"created_at":"2000-01-01"}]})
+        imported=next(r for r in self.call()["recipes"] if r["name"]=="Import")
+        self.assertNotEqual(imported["created_at"],"2000-01-01")
+        self.call("import_recipes",{"replace":True,"recipes":[{"name":"Import","categories":["lunch"]}]})
+        self.assertEqual(next(r for r in self.call()["recipes"] if r["name"]=="Import")["created_at"],imported["created_at"])
+        self.call("duplicate_recipe",{"id":r["id"],"name":"Copy"})
+        self.call("meal",{"day":self.week,"slot":"lunch","new_name":"From plan"})
+        self.assertTrue(all(r["created_at"] for r in self.call()["recipes"]))
+        self.assertNotIn("created_at",self.call("export_recipes",{"ids":[r["id"]]})["recipes"][0])
+
+    def test_schema6_migration_keeps_unknown_dates_unknown(self):
+        r=self.recipe("Old recipe")
+        self.call("recipe_rating",{"id":r["id"],"person":"b","rating":4})
+        self.meal(self.week,"dinner",r)
+        with self.store.connect(True) as db:
+            db.execute("ALTER TABLE recipe DROP COLUMN created_at")
+            db.execute("UPDATE meta SET value='6' WHERE key='schema'")
+        self.store.initialize()
+        self.store.initialize()
+        x=self.call()
+        self.assertEqual(self.store.diagnostics()["schema"],"7")
+        old=x["recipes"][0]
+        self.assertIsNone(old["created_at"])
+        self.assertEqual(old["ratings"],{"b":4})
+        self.assertEqual(x["days"][0]["meals"]["dinner"]["recipe_id"],r["id"])
+        self.call("recipe",{**old,"instructions":"Edited"})
+        self.assertIsNone(self.call()["recipes"][0]["created_at"])
+        self.assertIsNotNone(self.recipe("New")["created_at"])
+
 if __name__=="__main__":unittest.main()

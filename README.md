@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.2.1 – Favoriten & Rezeptliste:** Jede vorhandene persönliche Bewertung (1–5 Sterne) macht ein Rezept zum gemeinsamen Favoriten. Beim Würfeln kann ausschließlich dieser Bestand gewählt werden. Kachel-/Listenansicht, kombinierbare Filter und Sortierung nach Bewertung bzw. Hinzufügedatum. Neue Rezepte erhalten einen lokalen Erstellungszeitstempel; alte ohne Datum bleiben als unbekannt gekennzeichnet. Automatisches Upgrade auf SQLite-Schema 7.
+
 **Version 1.2.0 – großes Stable-Update:** freiwillige individuelle Ernährungsprofile mit geplanter Tages-/Wochenübersicht, Meal-Prep und vorbereitete Portionen im Gefrierschrank/Kühlschrank, persönliche Bewertungsgewichtung, Rezeptstatistiken, Zeitbudgets, verknüpfte Vorbereitungsrezepte und intelligente Einkaufsoptimierung. Alle neuen Funktionen sind grafisch bedienbar; die vorhandene SQLite-Datenbank wird automatisch auf Schema 6 erweitert.
 
 **Version 1.1.1** korrigiert den Sammelimport großer JSON-Dateien mit Bildern: Ab 2 MiB wird die Sammlung in kleinen WebSocket-Paketen übertragen und erst nach vollständiger Übertragung gemeinsam gespeichert.
@@ -31,7 +33,7 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 | [Ernährungsübersicht](docs/preview/ernaehrung.png) | Geplante Werte pro Person und Tag; unbekannte Werte ausdrücklich markiert. |
 | [Personen & Einstellungen](docs/preview/einstellungen.png) · [Zeitbudgets](docs/preview/planungsregeln.png) | Freiwillige Richtwerte, Mitnehmen, Zeitbudgets und Planungseinstellungen. |
 | [Woche würfeln](docs/preview/wuerfeln.png) | Planungsprofile, Wiederholungsabstand, Vorkochen, Vorratsnutzung und frische Zutaten. |
-| [Rezeptbuch](docs/preview/rezepte.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, Statistik, Mahlzeitenart, Nährwerte und vorbereitete Beilagen. |
+| [Rezeptbuch](docs/preview/rezepte.png) · [Liste](docs/preview/rezepte-liste.png) · [Favoriten](docs/preview/rezepte-favoriten.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, kombinierte Filter, Bewertung, Hinzufügedatum, Statistik und Rezeptdetails. |
 | [Meal-Prep](docs/preview/mealprep.png) | Kochmengen, Reste und Reservierung vorbereiteter Portionen. |
 | [Vorräte](docs/preview/vorraete.png) · [Charge](docs/preview/charge.png) | Grundvorräte/Mengen und vorbereitete Portionen mit Lagerort und Reservierungen. |
 | [Einkaufsliste](docs/preview/einkaufsliste.png) | Kategorien, Wochenbedarf und Herkunft pro Zutat. |
@@ -85,7 +87,7 @@ wie oben ab Schritt 5 durchführen. Das Frontend ist bereits enthalten;
 3. Home Assistant neu starten. Der bisherige Eintrag `essensplanung:` wird
    einmalig automatisch als Home-Assistant-Konfigurationseintrag übernommen.
    Die bestehende Datenbank wird weiterverwendet; ältere Schemas 1–4 werden
-   transaktional auf Schema 6 erweitert.
+   transaktional auf Schema 7 erweitert.
 4. Einstellungen → Geräte & Dienste: **Essensplanung** prüfen. Das Panel lädt
    seine gebündelte JavaScript-Datei automatisch; Browser/App ggf. neu laden.
 
@@ -295,9 +297,9 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 - Arbeitszeit, Koch-/Backzeit und Ruhezeit in Minuten, Schlagwörter, Geräte,
   Kochbücher. Mehrere Werte pro Feld durch Komma trennen. Im Rezeptbuch nach
   Zutaten, Namen, Schlagwörtern, Geräten oder Kochbüchern suchen/filtern.
-- **Bewerten:** Pro Person 1–5 Sterne oder Bewertung entfernen. Bewertungen
-  bleiben in SQLite, Rezept-JSON enthält bewusst keine personenbezogenen
-  Bewertungen. Rezeptzeit/Schlagwörter werden als optionales `details` exportiert.
+- **Bewerten & Favoriten:** Pro Person 1–5 Sterne oder Bewertung entfernen. Bereits eine Bewertung genügt für den gemeinsamen Favoritenstatus – auch ein Stern. Entfernt ihr die letzte Bewertung, ist das Rezept kein Favorit mehr. Die frühere manuelle Markierung bleibt als zusätzliche Planungspräferenz erhalten und zählt ohne Bewertung nicht zum Favoritenfilter. Bewertungen bleiben in SQLite; Rezept-JSON enthält bewusst keine personenbezogenen Bewertungen.
+- **Kacheln / Liste:** Umschalten, schnell nach Name und Zutaten suchen, nach Favoriten, unbewertet, Mahlzeitenart, Kategorie, Schlagwörtern und Hinzufügedatum filtern. Nach Name, durchschnittlicher Bewertung, neu/alt oder Planungshistorie sortieren. In der Liste direkt bewerten, bearbeiten, exportieren, archivieren oder löschen.
+- **Hinzugefügt am:** Zeitpunkt des erstmaligen Anlegens in dieser Installation (auch JSON-Import und neue Varianten). Bearbeiten und gleichnamige Updates ändern das Datum nicht. Vor 1.2.1 wurden keine Zeitstempel gespeichert: Altbestand zeigt „Unbekannt“, Daten werden nicht erfunden. Der Zeitpunkt ist lokale DB-Metadaten, kein Feld des Rezept-JSON-Exports.
 - **Duplizieren:** Kopiert das Rezept inklusive Foto als eigene Variante; persönliche
   Bewertungen und vorhandene Wochenverknüpfungen werden nicht mitkopiert.
 
@@ -335,6 +337,7 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 
 
 ### Würfeln
+- **Rezept-Auswahl:** Alle planbaren Rezepte oder **Nur Favoriten (bewertet)**. Ein Stern einer beliebigen Person reicht. Der Favoritenfilter greift vor der Kochslot-Entscheidung und gilt auch für automatisch genutzte Reste und Vorratsportionen. Keine stillschweigende Erweiterung auf unbewertete Rezepte; bei fehlender Eignung bleiben Felder frei. Festgelegte Einträge, bewusst angewendete Wiederholungen und ausdrücklich verknüpfte Beilagen bleiben möglich. Der Einzelwürfel verwendet die zuletzt gewählte Auswahl in der aktuellen Dashboard-Sitzung.
 - Modus „Nur freie Felder füllen“ erhält alle bestehenden Gerichte und Notizen.
 - Modus „Einfache, nicht fixierte Mahlzeiten neu würfeln“ ersetzt normale Einzelrezepte.
   Findet sich kein geeignetes Rezept, kann ein unpassend belegtes, nicht geschütztes Feld geleert werden; Notizen und Portionsüberschreibungen bleiben erhalten. Platzhalter, Mahlzeiten mit Titel und mehrere Rezepte bleiben unverändert. Vorhandene Gerichte bei Mahlzeiten ganz außer Haus bleiben als
@@ -497,7 +500,7 @@ Anwesenheit importiert wurde. Bestehende Haushalte werden nicht neu befüllt.
   Transaktions-Rollback), lesende Diagnose, fehlende DB und begrenzte Logs.
 - SQLite-Tests für Startplan, Persistenz, Portionsskalierung, Eingabeprüfung,
   Foto-Speicher, Archiv, Würfeln, Anwesenheit je Mahlzeit, Tages-Schnellwahl,
-  Schema-1/2/3/4/5-Upgrade auf Schema 6, Fixieren, Drag-&-Drop-Verschiebelogik,
+  Schema-1/2/3/4/5/6-Upgrade auf Schema 7, Fixieren, Drag-&-Drop-Verschiebelogik,
   zusammengesetzte Mahlzeiten, Platzhalter, Vorbereitung und 28-Tage-Anwesenheitsimport.
 - Zusätzliche Tests für dynamische Personen, Einkaufsmengen und Vorräte, Wochenstatus,
   Saisonregeln, Rezeptlöschung und persistente Reminder mit Wiederholungsversuchen;

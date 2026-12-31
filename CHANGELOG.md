@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.1 – Favoriten & Rezeptliste (Stable)
+
+- Jede persönliche Sternebewertung (1–5) kennzeichnet einen gemeinsamen Favoriten; Filter für bewertet/unbewertet und strikter Favoriten-Würfelmodus, einschließlich automatischer Reste und Chargen.
+- Wahl zwischen Kacheln und kompakter Liste, direkt bewerten/bearbeiten, kombinierbare Filter und Sortierung nach Bewertung bzw. Hinzufügedatum.
+- Additive SQLite-Migration auf Schema 7: neue Rezepte erhalten einen UTC-Erstellungszeitpunkt; zuvor nicht erfasste Daten bleiben unbekannt. Bearbeitung und Reimport bewahren den Zeitpunkt.
+- Aktualisierte Anleitung und mit fiktiven Beispieldaten gerenderte Screenshots.
+
 ## 1.2.0 – Smart Meal Planning (kumulatives Stable-Update)
 - Freiwillige Ernährungsprofile je Person; bekannte kcal/Makronährstoffe pro Rezeptportion, Tages-/Wochenübersicht mit Abdeckungskennzeichnung. Optionale symmetrische, begrenzte Planungspräferenz statt Diätlimit.
 - Weiterentwickeltes Meal-Prep mit automatisch verknüpften Folgetagesportionen auf Wunsch; portable Reste ausdrücklich kennzeichnen.

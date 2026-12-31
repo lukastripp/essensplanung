@@ -403,7 +403,7 @@ class MealStore:
                 PRIMARY KEY(day,slot))""")
             db.execute("CREATE INDEX IF NOT EXISTS meal_recipe ON meal(recipe_id,day)")
             version = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-            if version and version["value"] not in ("1", "2", "3", "4", "5", "6"):
+            if version and version["value"] not in ("1", "2", "3", "4", "5", "6", "7"):
                 raise ValueError("Nicht unterstützte Datenbankversion.")
             # Additive, transactional migration: preserve every existing meal and recipe.
             columns = {r["name"] for r in db.execute("PRAGMA table_info(meal)")}
@@ -469,6 +469,10 @@ class MealStore:
             column("meal", "prepared_used", "INTEGER NOT NULL DEFAULT 0")
             db.execute("CREATE INDEX IF NOT EXISTS meal_prepared ON meal(prepared_id)")
             column("recipe", "details", "TEXT NOT NULL DEFAULT '{}'")
+
+            # Older versions recorded no creation time. NULL is intentional;
+            # never substitute the upgrade time for an unknown original date.
+            column("recipe", "created_at", "TEXT")
             column("meal", "cook_portions", "INTEGER")
             column("meal", "source_day", "TEXT")
             column("meal", "source_slot", "TEXT")
@@ -511,7 +515,7 @@ class MealStore:
                     db.execute(f"""INSERT OR IGNORE INTO person_attendance(day,slot,person_id,home)
                         SELECT day,slot,?,{k} FROM meal_attendance WHERE {k} IS NOT NULL""", (k,))
             if not version:
-                db.execute("INSERT INTO meta VALUES('schema','6')")
+                db.execute("INSERT INTO meta VALUES('schema','7')")
                 if initial_people is not None:
                     # Fresh households only: preserve every existing person on upgrade.
                     if not 1 <= len(initial_people) <= MAX_PEOPLE:
@@ -525,9 +529,9 @@ class MealStore:
                         db.execute("INSERT INTO person(id,name,position) VALUES(?,?,?)", (pid, name, pos))
                 if seed_demo:
                     self.seed(db)
-            elif version["value"] != "6":
-                db.execute("UPDATE meta SET value='6' WHERE key='schema'")
-        self.log("info", "SQLite initialisiert; Schema 6 bereit.")
+            elif version["value"] != "7":
+                db.execute("UPDATE meta SET value='7' WHERE key='schema'")
+        self.log("info", "SQLite initialisiert; Schema 7 bereit.")
 
     def seed(self, db):
         start = parse_date(SEED_WEEK)
@@ -553,7 +557,7 @@ class MealStore:
                 cats.append(slot)
             db.execute("UPDATE recipe SET categories=?, archived=0 WHERE id=?", (json.dumps(cats), row["id"]))
             return row["id"]
-        return db.execute("INSERT INTO recipe(name,categories) VALUES(?,?)", (name, json.dumps([slot]))).lastrowid
+        return db.execute("INSERT INTO recipe(name,categories,created_at) VALUES(?,?,?)", (name, json.dumps([slot]), datetime.now(timezone.utc).isoformat())).lastrowid
 
     @staticmethod
     def recipe_dict(row):
@@ -1289,7 +1293,7 @@ class MealStore:
         if duplicate and duplicate["id"] != rid:
             raise ValueError("Es gibt bereits ein Gericht mit diesem Namen.")
         if rid is None:
-            rid = db.execute("INSERT INTO recipe(name,categories,servings,ingredients,instructions,url,favorite,calories) VALUES(?,?,?,?,?,?,?,?)", values).lastrowid
+            rid = db.execute("INSERT INTO recipe(name,categories,servings,ingredients,instructions,url,favorite,calories,created_at) VALUES(?,?,?,?,?,?,?,?,?)", (*values, datetime.now(timezone.utc).isoformat())).lastrowid
         else:
             rid = self.require_recipe(db, rid)
             old_name = db.execute("SELECT name FROM recipe WHERE id=?", (rid,)).fetchone()[0]
@@ -1375,6 +1379,12 @@ class MealStore:
         profile = data.get("profile","balanced")
         if profile not in ("balanced","work","quick","holiday","pantry"):
             raise ValueError("Unbekanntes Planungsprofil.")
+        recipe_pool = data.get("recipe_pool", "all")
+        if recipe_pool not in ("all", "rated"):
+            raise ValueError("Unbekannte Rezept-Auswahl.")
+        rated_only = recipe_pool == "rated"
+        ratings = {(r["recipe_id"], r["person_id"]): r["rating"] for r in db.execute("SELECT * FROM recipe_rating")}
+        rated_ids = {rid for (rid, _), rating in ratings.items() if 1 <= rating <= 5}
         use_leftovers = boolean(data.get("use_leftovers",False))
         auto_batch = boolean(data.get("auto_batch",False))
         use_prepared = boolean(data.get("use_prepared",False))
@@ -1382,8 +1392,6 @@ class MealStore:
         planning=settings["planning"]
         profiles={p["id"]:p["nutrition"] for p in settings["people"] if p["active"]}
         reuse=boolean(data.get("reuse_fresh",planning["reuse_fresh"]))
-        if data.get("apply_recurring"):
-            self.apply_recurring(db,start)
         fill_only = boolean(data.get("fill_only", True))
         days = [(start + timedelta(days=i)).isoformat() for i in range(7)]
         target = data.get("target")
@@ -1392,7 +1400,12 @@ class MealStore:
                 raise ValueError("Ungültige Zielmahlzeit.")
         all_recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe")]
         by_id = {r["id"]:r for r in all_recipes}
-        recipes = [r for r in all_recipes if not r["archived"] and r["effective_meal_type"] != "prep"]
+        recipes = [r for r in all_recipes if not r["archived"] and r["effective_meal_type"] != "prep"
+                   and (not rated_only or r["id"] in rated_ids)]
+        if rated_only and not recipes:
+            raise ValueError("Keine bewerteten, planbaren Favoriten vorhanden. Bewerte zuerst ein Mahlzeitenrezept oder wähle alle Rezepte.")
+        if data.get("apply_recurring"):
+            self.apply_recurring(db,start)
         history = {}
         for r in db.execute(f"""WITH planned AS ({PLANNED_RECIPES}) SELECT m.day,m.recipe_id FROM planned m
             WHERE m.recipe_id IS NOT NULL AND m.day BETWEEN ? AND ?
@@ -1456,7 +1469,6 @@ class MealStore:
                 cook_slots[day] = max(possible,key=lambda slot:(home_count(day,slot),slot=="dinner"))
         pantry={r["product_key"]:dict(r) for r in db.execute("SELECT * FROM pantry")}
         stock_prefs={r["product_key"]:r["stock"] for r in db.execute("SELECT product_key,stock FROM shopping_product")}
-        ratings={(r["recipe_id"],r["person_id"]):r["rating"] for r in db.execute("SELECT * FROM recipe_rating")}
         generated=set()
         prepared_count=leftover_count=over_budget=0
         # The in-memory plan reflects only kept cells and newly generated cells.
@@ -1508,7 +1520,8 @@ class MealStore:
                     r=by_id[batch["recipe_id"]]
                     if (batch["available"]>=demand and batch["ready_on"]<=day and
                         (not batch["best_before"] or day<=batch["best_before"]) and
-                        not r["archived"] and r["effective_meal_type"]!="prep" and recipe_fits_slot(r,slot)
+                        not r["archived"] and r["effective_meal_type"]!="prep" and (not rated_only or r["id"] in rated_ids)
+                        and recipe_fits_slot(r,slot)
                         and (not away_eaters(day,slot) or portable(r))
                         and (slot!="breakfast" or r["effective_breakfast_rule"]!=("weekday" if weekend else "weekend"))):
                         save_planned(day,slot,{"recipe_id":r["id"],"prepared_id":batch["id"],"portions":row["portions"],"note":row["note"]})
@@ -1618,7 +1631,7 @@ class MealStore:
                 return sum(scores)/len(scores) if scores else 1
             def weight(r):
                 personal=[ratings.get((r["id"],pid),3) for pid in participants] or [3]
-                base=(2 if r["favorite"] else 1)*season_weight(r,d.month)*(0.5+sum(personal)/len(personal)/3)
+                base=(2 if r["favorite"] or r["id"] in rated_ids else 1)*season_weight(r,d.month)*(0.5+sum(personal)/len(personal)/3)
                 base*=nutrition_factor(r)
                 active=r["details"].get("prep_minutes")
                 if budget is not None and active is not None:
@@ -1673,8 +1686,9 @@ class MealStore:
             used[rid] = used.get(rid, 0) + 1
             count += 1
         return (f"{count} Mahlzeit(en) gewürfelt."
+                + (f" Nur Favoriten: {len(recipes)} bewertete Mahlzeitenrezepte im Auswahlbestand." if rated_only else "")
                 + (f" {fallback} mit gelockertem Wiederholungsabstand (kleiner Bestand)." if fallback else "")
-                + (f" {missing} ohne passendes Rezept (Mahlzeitenart, Anwesenheit oder Saison)." if missing else "")
+                + (f" {missing} ohne passendes Rezept (Mahlzeitenart, Anwesenheit, Saison{' oder Favoritenfilter' if rated_only else ''})." if missing else "")
                 + (f" {cleared} nicht passend belegte Felder beim Neuwürfeln geleert." if cleared else "")
                 + (f" {prepared_count} mit vorbereiteten Portionen." if prepared_count else "")
                 + (f" {leftover_count} als Restemahlzeit verknüpft." if leftover_count else "")
@@ -1683,7 +1697,7 @@ class MealStore:
 
     def snapshot(self, db, start, notice=""):
         days = []
-        recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,(photo!='') AS has_photo FROM recipe ORDER BY name COLLATE NOCASE")]
+        recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,created_at,(photo!='') AS has_photo FROM recipe ORDER BY name COLLATE NOCASE")]
         by_id = {r["id"]: r for r in recipes}
         for r in recipes:
             r["history"] = []

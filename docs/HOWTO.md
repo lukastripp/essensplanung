@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.2.0 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
+Stand 1.2.1 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -77,22 +77,28 @@ Das Rezeptbuch ist deine gemeinsame Grundlage für Planung und Einkauf.
 2. Im Rezepteditor die Mahlzeitenart auswählen: Kochen, schnell zu Hause, To-go oder Vorbereitung/Backen. Automatisch erkannte Typen sind Vorschläge und können überschrieben werden. Für Frühstück zusätzlich Alltag, Wochenende oder Werktage wählen.
 3. Vorhandene Rezeptfotos können als Anhang gespeichert werden; automatische Texterkennung ist nicht Bestandteil des Dashboards. Für Foto-/Screenshot-Import in einem separaten Chat die Rezeptimport-Startanweisung aus GitHub nutzen und die erzeugte JSON-Datei unter JSON importieren öffnen.
 4. Einzelrezept-JSON bzw. eine JSON-Sammlung mit recipes (bis 500 Rezepte/8 MiB je Datei) importieren, Vorschau prüfen. Große Dateien werden automatisch in kleinen Paketen übertragen und anschließend gemeinsam gespeichert. Bei einem Validierungsfehler wird der Rezeptname angezeigt, falls identifizierbar. Gleichnamige Rezepte standardmäßig überspringen oder bewusst aktualisieren. Als HA-Administrator kannst du unterstützte öffentliche Rezept-URLs mit strukturierten Daten importieren; Ergebnis im Editor kontrollieren.
-5. Im Rezeptbuch suchen, nach Mahlzeitenart, Kategorie, Schlagwort, Gerät oder Sammlung filtern. Favoriten setzen, pro Person bewerten, Rezept als Variante duplizieren oder bearbeiten.
+5. Im Rezeptbuch zwischen **Kacheln** und **Liste** wechseln. Suche, Kategorie, Mahlzeitenart, Schlagwörter, Favoriten und Hinzufügedatum lassen sich kombinieren. Die Liste zeigt Name, Kategorie, Mahlzeitenart, Sternebewertung, Hinzugefügt am und Aktionen. Sortiere nach Name, Bewertung, neu/alt oder Planungshistorie. Direkt auf die Bewertung klicken, um eine Bewertung zu setzen.
+   - Eine einzige Bewertung von 1–5 Sternen (egal von welcher Person) macht ein Rezept zum gemeinsamen Favoriten. Bei Entfernung der letzten Bewertung verschwindet es aus dem Favoritenfilter. Die bisherige manuelle Markierung bleibt separat als Zusatzpräferenz.
+   - Neue Rezepte erhalten beim Anlegen/Import einen Zeitstempel. Gleichnamige Updates behalten ihn; ältere Rezepte ohne gespeichertes Datum zeigen „Unbekannt“. Die Datumsauswahl umfasst die letzten 7, 30 oder 90 Tage sowie unbekannte Daten.
 6. Über JSON exportieren ausgewählte oder alle Rezepte herunterladen, bei Bedarf inklusive Fotos. Der Rezept-Export ist kein vollständiges Datenbank-Backup.
 7. Archivieren entfernt ein Rezept aus der neuen Auswahl, erhält historische Verknüpfungen. Archivierte Rezepte können reaktiviert werden. Löschen ist endgültig und entfernt die Verknüpfungen nach Bestätigung.
 
 ![Rezeptbuch mit fiktiven Beispieldaten](preview/rezepte.png)
+
+![Kompakte Rezeptliste mit Hinzufügedatum](preview/rezepte-liste.png)
+
+![Nur bewertete Favoriten in der Listenansicht](preview/rezepte-favoriten.png)
 
 ## 6. Saison, Woche würfeln und Planungsprofile
 
 Automatisch Vorschläge aus deinen eigenen Rezepten erzeugen.
 
 1. Im Rezepteditor Saison automatisch erkennen lassen, ganzjährig setzen, bestimmte Monate bevorzugen oder nur dann einplanen. Frische Kürbisse werden z. B. vor allem September bis November erkannt; manuelle Planung bleibt möglich.
-2. Im Wochenplan Woche würfeln öffnen. Nur freie Felder füllen oder vorhandene einfache, nicht fixierte Mahlzeiten neu würfeln wählen. Wiederholungsabstand und Planungsprofil festlegen.
+2. Im Wochenplan Woche würfeln öffnen. Nur freie Felder füllen oder vorhandene einfache, nicht fixierte Mahlzeiten neu würfeln wählen. Rezept-Auswahl, Wiederholungsabstand und Planungsprofil festlegen. „Nur Favoriten“ wählt ausschließlich bewertete Mahlzeitenrezepte; „Alle“ lässt auch unbewertete zu. Angezeigte Zahlen zählen nicht archivierte Mahlzeitenrezepte vor Saison-/Anwesenheitsprüfung. Wenn kein passender Favorit vorhanden ist, bleibt das Feld offen; ohne jegliche planbaren Favoriten wird das Würfeln ohne Änderungen abgebrochen.
 3. Mittag/Abend: maximal einmal aktiv kochen. Der Zeitpunkt mit den meisten zu Hause erhält die Kochmahlzeit; bei Gleichstand der Abend. Wer unterwegs eine Portion benötigt, bekommt keine neue Kochmahlzeit in diesem Zeitfenster. Das andere Zeitfenster ist schnell, bei Abwesenheit To-go. Im Zahnrad Mitnehm-Portionen für die jeweiligen Personen einstellen.
 4. Frühstück unter der Woche nutzt Alltagsrezepte, die sich auch täglich wiederholen dürfen (z. B. Bircher, Müsli). Am Wochenende haben die dafür markierten Frühstücke Vorrang. Backrezepte wie Dinkelkrossis oder Kosakenbrot nicht würfeln: als Vorbereitung in Tagesnotiz verknüpfen; belegte Schnitten/Brotzeit als eigenes To-go-Rezept anlegen.
 5. Die Vorschläge berücksichtigen weiterhin Saison, Favoriten, Bewertungen, Zeitaufwand und Vorräte. Platzhalter und geschützte Mahlzeiten bleiben erhalten und zählen ggf. gegen das Kochlimit. Wenn passende Rezepte fehlen, bleiben Felder frei; beim Neuwürfeln können nicht geschützte unpassende Rezepte entfernt werden.
-6. Im Mahlzeiteneditor kann auch nur eine einzelne Zelle gewürfelt werden. Vorschläge prüfen und gegebenenfalls manuell ändern.
+6. Im Mahlzeiteneditor kann auch nur eine einzelne Zelle mit der zuletzt gewählten Rezept-Auswahl der aktuellen Sitzung gewürfelt werden. Vorschläge prüfen und gegebenenfalls manuell ändern.
 
 ## 7. Kochmodus und Timer
 
@@ -188,10 +194,11 @@ Die Integration fügt native Entitäten automatisch hinzu.
 | --- | --- |
 | 1. Schutz | Fixierte, benannte oder zusammengesetzte Mahlzeiten, Ereignisse, verknüpfte Reste, Kochmengen und Vorratsreservierungen bleiben bestehen. Wiederholungen können vorher angewendet werden. |
 | 2. Bedarf | Essens-Teilnahme ist getrennt von Anwesenheit. Mitnehmen kann pro Person automatisch oder je Zelle abweichend eingestellt werden. |
+| 2a. Rezept-Auswahl | Optional nur Rezepte mit mindestens einer persönlichen Bewertung (1–5 Sterne). Auch automatisch genutzte Reste und Chargen werden gefiltert. Bestehende geschützte Einträge, bewusst angewendete Wiederholungen und explizit verknüpfte Beilagen bleiben möglich. |
 | 3. Kochslot | Maximal eine neue aktive Koch-Hauptmahlzeit pro Tag. Bevorzugt viele Anwesende, bei Gleichstand abends. Keine neu zu kochende Mahlzeit, wenn ein mitessender Teilnehmer unterwegs ist. |
 | 4. Geeignete Typen | Frühstücksregel, schnelle/To-go-Gerichte, Saison, Archivierung und Vorbereitungsrezepte werden berücksichtigt. Bei Abwesenheit ist für neue Snacks/To-go nur der passende Typ zugelassen. |
 | 5. Vorbereitet | Optional vorhandene freie Chargen bzw. geeignete Reste aus früheren Mahlzeiten; optional zusätzliche Portionen für den Folgetag. Bestandsgerichte sind bereits vorbereitet und müssen nicht erneut saisonal produziert werden. |
-| 6. Wiederholung | Bei Hauptgerichten möglichst ungenutzte/nicht kürzlich geplante Rezepte. Bei kleinem Bestand wird nur der Wiederholungsabstand gelockert. Alltagsfrühstück darf wiederkehren. |
+| 6. Wiederholung | Bei Hauptgerichten möglichst ungenutzte/nicht kürzlich geplante Rezepte. Bei kleinem Bestand wird nur der Wiederholungsabstand gelockert, nicht der Favoritenfilter. Alltagsfrühstück darf wiederkehren. |
 | 7. Gewichtung | Favoriten, Bewertungen mitessender Personen, Saisonpräferenz, Planungsprofil, gemessene Vorräte, aktive Arbeitszeit und optional frische Zutaten sowie Ernährungsorientierung. |
 | 8. Auswahl | Gewichteter Zufall statt starrer Optimierung. Kein passendes Rezept? Die Mahlzeit bleibt offen. Bei bewusstem Neuwürfeln können unpassende ungeschützte Rezepte geleert werden. |
 
@@ -203,7 +210,7 @@ Die Integration fügt native Entitäten automatisch hinzu.
 
 **Frische Zutaten:** Überschneidungen innerhalb von drei Tagen erhalten optional ein Zusatzgewicht. Keine automatische Schätzung von Packungsgrößen oder Lagerfähigkeit. Bereits geplante und während des Laufs ausgewählte Mahlzeiten werden berücksichtigt.
 
-**Persönliche Bewertungen:** Rezept öffnen → Bewerten → Person und 1–5 Sterne wählen. Bewertungsgewicht wird aus den mitessenden aktiven Personen gebildet. Nicht bewertete Rezepte bleiben neutral. Die Rezeptstatistik zählt vergangene und anstehende **Planungseinträge**, nicht gegessene Mahlzeiten. Im Rezeptbuch nach selten/nie, zuletzt oder häufig geplant sortieren.
+**Persönliche Bewertungen:** Rezept öffnen → Bewerten → Person und 1–5 Sterne wählen. Bewertungsgewicht wird aus den mitessenden aktiven Personen gebildet. Jede Bewertung erzeugt den gemeinsamen Favoritenstatus, unabhängig von der Anzahl mitessender Personen. Im Modus Alle Rezepte erhalten bewertete oder manuell bevorzugte Rezepte zusätzliches Gewicht; im Favoritenmodus werden unbewertete Rezepte ausgeschlossen. Die Rezeptstatistik zählt vergangene und anstehende **Planungseinträge**, nicht gegessene Mahlzeiten. Im Rezeptbuch nach selten/nie, zuletzt oder häufig geplant sortieren.
 
 ![Rezepteditor – Nährwerte, Mahlzeitenart und vorbereitete Beilage](preview/rezept-einstellungen.png)
 
@@ -255,7 +262,7 @@ Die Integration fügt native Entitäten automatisch hinzu.
 ## 19. Update von 1.1.1
 
 1. Backup erstellen (inkl. `essensplanung.sqlite3`).
-2. Version 1.2.0 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv von Schema 5 auf 6 migriert. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
+2. Version 1.2.1 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv auf Schema 7 migriert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
 3. Dashboard neu laden. Neue Ernährungsprofile, Zeitbudgets, Vorratsnutzung und automatische Mehrportionen sind optional; es werden keine bestehenden Pläne automatisch neu gewürfelt.
 4. Einstellungen und Rezepte bei Bedarf pflegen. Die JSON-Importstruktur bleibt kompatibel, einschließlich großer Sammlungen mit Bildern aus 1.1.1.
 

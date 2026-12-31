@@ -154,8 +154,35 @@ const hass={callWS:async q=>{
   await click('generate');
   assert.match(panel.shadowRoot.innerHTML,/maximal eine aktiv gekochte Hauptmahlzeit/);
   assert.match(panel.shadowRoot.innerHTML,/Alltagsfrühstück darf sich wiederholen/);
+  assert.match(panel.shadowRoot.innerHTML,/name="recipe_pool"/);
+  panel.submit({preventDefault(){},target:{dataset:{form:'generate'},values:{recipe_pool:'rated',mode:'fill',gap:'14'}}});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(requests.at(-1).data.recipe_pool,'rated');
+  await click('generate');
+  assert.match(panel.shadowRoot.innerHTML,/value="rated" selected/);
   await click('close');
   await click('tab',{key:'recipes'});
+  fakeData.recipes[0].ratings={b:1};
+  fakeData.recipes[0].created_at='2026-12-28T12:00:00+00:00';
+  fakeData.recipes[1].created_at=null;
+  await click('recipe-view',{key:'list'});
+  assert.match(panel.shadowRoot.innerHTML,/<table class="recipe-list">/);
+  assert.match(panel.shadowRoot.innerHTML,/Hinzugefügt am/);
+  assert.match(panel.shadowRoot.innerHTML,/28\.12\.2026/);
+  assert.match(panel.shadowRoot.innerHTML,/Tortellini-Suppe ★/);
+  panel.change({target:{dataset:{},id:'recipe-favorites',value:'unrated'}});
+  assert.match(panel.renderRecipes(),/Noch keine Rezepte in dieser Auswahl/);
+  panel.change({target:{dataset:{},id:'recipe-favorites',value:'rated'}});
+  assert.match(panel.renderRecipes(),/Tortellini-Suppe ★/);
+  panel.change({target:{dataset:{},id:'recipe-favorites',value:'all'}});
+  panel.change({target:{dataset:{},id:'recipe-added',value:'unknown'}});
+  assert.match(panel.renderRecipes(),/Noch keine Rezepte in dieser Auswahl/);
+  panel.change({target:{dataset:{},id:'recipe-added',value:'all'}});
+  panel.change({target:{dataset:{},id:'recipe-sort',value:'newest'}});
+  assert.match(panel.renderRecipeList([fakeData.recipes[1]]),/Unbekannt/);
+  await click('recipe-view',{key:'cards'});
+  assert.match(panel.shadowRoot.innerHTML,/<div class="recipegrid">/);
+  panel.recipePool='all';
   assert.match(panel.shadowRoot.innerHTML,/JSON importieren/);
   assert.match(panel.shadowRoot.innerHTML,/JSON exportieren/);
   assert.match(panel.shadowRoot.innerHTML,/id="meal-type-filter"/);
@@ -370,4 +397,4 @@ const hass={callWS:async q=>{
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
 // Cumulative 1.2 UI contracts (browser clicks exercised in generate_preview.py).
-for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.0'])assert.ok(source.includes(needle),needle);
+for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.1'])assert.ok(source.includes(needle),needle);

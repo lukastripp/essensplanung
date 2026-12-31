@@ -1,14 +1,13 @@
-# Essensplanung 1.2.0 – Stable
+# Essensplanung 1.2.1 – Stable
 
-Ein großes kumulatives Update der gesamten Planung: Ernährungsübersicht, Meal-Prep, vorbereitete Portionen, Zeitbudgets und Einkaufsoptimierung.
+## Favoriten und übersichtliches Rezeptbuch
 
-- **Ernährungsorientierung:** optionale persönliche Richtwerte, bekannte Energie/Makronährstoffe je geplantem Rezept und Tag, Wochensummen mit Kennzeichnung fehlender Angaben. Die optionale Auswahlpräferenz verkleinert keine Portionen und streicht keine Mahlzeiten.
-- **Vorkochen:** geeignete Reste aus freien Portionen oder auf Wunsch neu geplante Mehrportionen für den Folgetag, ohne doppelte Zutaten.
-- **Gefrierschrank & Vorbereitung:** Chargen mit Lagerort, Bereit-ab/Lagerdatum, Reservierungen über Wochen hinweg und expliziter Entnahmebuchung. Brot oder andere vorbereitete Beilagen lassen sich mit einem Rezept und einer Tagesnotiz verknüpfen.
-- **Persönliche Planung:** Bewertungen der Mitessenden, Rezeptstatistiken und Sortieroptionen, bevorzugte aktive Arbeitszeit je Wochentag.
-- **Einkauf:** optionale Präferenz für gemeinsame frische Zutaten, Lagerdatum-Hinweis, manuelle Verbrauchsbuchung.
-- **Anleitung:** erweiterte integrierte Schritt-für-Schritt-Hilfe und GitHub-Dokumentation mit echten Screenshots einer fiktiven Demo.
+- **Bewertungen werden Favoriten:** Jede Bewertung mit 1–5 Sternen von mindestens einer Person genügt. Die letzte Bewertung zu entfernen hebt den Favoritenstatus auf.
+- **Woche würfeln:** Alle planbaren Rezepte oder ausschließlich bewertete Favoriten auswählen. Keine automatische Rückkehr zu unbewerteten Mahlzeiten; Saison, Anwesenheit, Kochlimit, Frühstücksregeln und fixierte Einträge bleiben unverändert. Automatische Reste und Chargen werden ebenfalls gefiltert. Bewusst festgelegte Wiederholungen und verknüpfte Beilagen dürfen unbewertet sein.
+- **Rezeptübersicht:** Kachel-/Listenansicht, kombinierbare Favoriten- und Datumsfilter, Sortierung nach Bewertung/Hinzufügedatum sowie direkte Bewertungs- und Rezeptaktionen.
+- **Hinzugefügt am:** Neue Rezepte und Importe speichern den Zeitpunkt der erstmaligen Aufnahme in die lokale Datenbank. Bei Updates bleibt das Datum erhalten; für vor 1.2.1 hinzugefügte Rezepte ist es unbekannt.
+- **Anleitung:** Neue Schritte und aktualisierte Screenshots, inklusive Rezeptliste und Favoritenansicht.
 
-**Upgrade:** Backup inklusive SQLite erstellen, HACS aktualisieren, Home Assistant neu starten und Dashboard neu laden. Die Datenbank migriert additiv auf Schema 6; bisherige Rezepte, Fotos, Pläne, Personen und Vorräte bleiben erhalten. Keine YAML-Pflege. Der große Rezeptimport aus 1.1.1 bleibt kompatibel.
+**Upgrade:** Backup inklusive SQLite erstellen, HACS aktualisieren, Home Assistant neu starten und Dashboard neu laden. Additive Migration auf Schema 7; bestehende Rezepte, Bewertungen, Fotos, Wochenpläne und Vorräte bleiben erhalten. Keine YAML-Pflege.
 
 [Anleitung, Algorithmus und Beispiele](https://github.com/lukastripp/essensplanung/blob/main/docs/HOWTO.md)
