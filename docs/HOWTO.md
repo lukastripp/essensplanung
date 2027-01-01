@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.2.1 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
+Stand 1.2.2 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -27,6 +27,7 @@ Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anlei
 - [17. Gefrierschrank und verknüpfte Vorbereitungen](#17-gefrierschrank-und-verknüpfte-vorbereitungen)
 - [18. Einkaufsoptimierung und Verbrauchsbuchung](#18-einkaufsoptimierung-und-vorratsbuchung)
 - [19. Update von 1.1.1](#19-update-von-111)
+- [20. Tatsächliche Reste einfach weiterverwenden](#20-tatsächliche-reste-einfach-weiterverwenden)
 
 ---
 
@@ -262,7 +263,7 @@ Die Integration fügt native Entitäten automatisch hinzu.
 ## 19. Update von 1.1.1
 
 1. Backup erstellen (inkl. `essensplanung.sqlite3`).
-2. Version 1.2.1 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv auf Schema 7 migriert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
+2. Version 1.2.2 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv auf Schema 8 migriert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
 3. Dashboard neu laden. Neue Ernährungsprofile, Zeitbudgets, Vorratsnutzung und automatische Mehrportionen sind optional; es werden keine bestehenden Pläne automatisch neu gewürfelt.
 4. Einstellungen und Rezepte bei Bedarf pflegen. Die JSON-Importstruktur bleibt kompatibel, einschließlich großer Sammlungen mit Bildern aus 1.1.1.
 
@@ -273,3 +274,50 @@ Die Integration fügt native Entitäten automatisch hinzu.
 - [Rezeptsammlung-JSON](../rezept-import-sammlung-vorlage.json)
 
 [Zurück zur README](../README.md)
+
+
+## 20. Tatsächliche Reste einfach weiterverwenden
+
+Dieser Ablauf ist für Reste nach dem Kochen gedacht. Er unterscheidet sich vom geplanten Vorkochen in Abschnitt 16.
+
+### Beispiel A: 250 g gekochter Reis, morgen braucht das Rezept 400 g
+
+1. Im Wochenplan an der heutigen Mahlzeit **Reste übrig** öffnen. Alternativ in der Tagesansicht oder unter Vorräte → Zutatenreste.
+2. **Einzelne Zutat** wählen, „Reis“, Menge **250**, Einheit **g**, Zustand **Gekocht / zubereitet** erfassen. Lagerort, gegebenenfalls eigenes geprüftes Lagerdatum und Notiz (z. B. „mit etwas Soße“) ergänzen. Speichern & einplanen.
+
+![Reste erfassen – fiktive Beispieldaten](preview/reste-erfassen.png)
+
+3. Zieltag wählen (Folgetag ist vorgeschlagen), zum Beispiel Montagabend – auch wenn die Ursprungsmahlzeit am Sonntag lag. Wähle **Nur Favoriten** oder **Alle planbaren Rezepte** und klicke **Passende Rezepte suchen**.
+4. Ein Rezept auswählen, das Reis als Zutat enthält. Der bisherige Eintrag wird bevorzugt angezeigt, wenn er passt. Bei ausdrücklich gleicher Zubereitungsform und kompatiblen Einheiten wird die Teilmenge vorgeschlagen.
+
+| Menge | Beispiel |
+|---|---:|
+| Bedarf des Zielrezepts für die geplanten Personen | 400 g gekochter Reis |
+| Aus dem tatsächlichen Rest | 250 g |
+| Zusätzlich zuzubereiten | 150 g |
+
+Wenn ein Rezept lediglich „Reis“ oder „Trockenreis“ nennt, ist keine automatische Umrechnung zuverlässig. In diesem Fall ist die Anrechnung zunächst 0: Wenn du die passende Menge in der Rezept-Einheit selbst geprüft hast, diese eintragen und bestätigen. Bei fehlender Mengenangabe bleibt der Einkaufsbedarf unverändert. Die App rechnet keine Gar- oder Ausbeuteverluste um.
+
+![Vorschläge und Anrechnung einer Teilmenge](preview/reste-teilmenge.png)
+
+5. Bestehende einfache Mahlzeit bewusst anpassen/ersetzen und Eignung, Transport und Lagerfähigkeit für den Zieltag selbst prüfen und bestätigen. **Rest & Mahlzeit einplanen**. Die ursprüngliche Mahlzeit bleibt unverändert. Fixierte, zusammengesetzte, benannte und schon verknüpfte Mahlzeiten werden nicht überschrieben; andere Anwesende und das Kochlimit werden berücksichtigt.
+
+![Reservierter Zutatenrest im Ziel-Wochenplan](preview/reste-wochenplan.png)
+
+6. Die verknüpfte Mahlzeit zeigt den Rest und die noch benötigte Menge. Die Einkaufsliste zieht nur die bestätigte Menge dieser einen Rezeptzutat ab; andere Zutaten bleiben unverändert. Bei geänderten Rezeptdaten oder Portionsbedarf wird eine Prüfung angezeigt. Am Zieltag über Tagesansicht oder Mahlzeit bearbeiten **Verbrauch bestätigen**; Rückbuchung und Reservierung lösen sind möglich.
+
+![Zutatenreste mit freiem und reserviertem Bestand](preview/reste-vorrat.png)
+
+### Beispiel B: Ein fertiges Gericht ist teilweise übrig
+
+1. An der Ursprungsmahlzeit **Reste übrig → Fertiges Gericht** wählen.
+2. Das Rezept und die tatsächlichen vollständigen Restportionen eingeben (z. B. eine von zwei für morgen benötigten Portionen). Tatsächliche Restportionen werden als vorbereitete Charge gespeichert, ohne die ursprüngliche Kochmenge zu erhöhen.
+3. Zieltag/-mahlzeit wählen, **Zielmahlzeit prüfen** und bestätigen. Eine vorbereitete Portion deckt eine Portion des Zielbedarfs; im Beispiel wird eine zusätzliche Portion frisch zubereitet und deren Zutaten werden eingekauft. Bei ausreichend Resten entsteht für das Rezept kein neuer Zutatenbedarf.
+4. Unter Vorräte → Vorbereitete Portionen stehen freie und reservierte Portionen. Am Zieltag die Entnahme im Mahlzeiteneditor bestätigen. Schon über Meal-Prep verknüpfte Restportionen nicht nochmals als tatsächlichen Restbestand erfassen.
+
+### Wann wird was berücksichtigt?
+
+- Zutatenreste werden über Produktnamen (einschließlich vorhandener Produktaliasse) gefunden, keine automatische Rezept- oder Zustandskonvertierung. Es gibt keine Rückkehr zu unbewerteten Rezepten im Modus Nur Favoriten.
+- Eine Restreservierung ist wochenübergreifend und schützt den Ziel-Eintrag beim Würfeln. Die Mengen werden beim tatsächlichen Verbrauch aus dem Bestand gebucht, nicht beim Planen. Jede Zielmahlzeit kann gegenwärtig einen Zutatenrest verwerten.
+- Manuell festgelegte Lagerdaten begrenzen die Vorschläge; fehlende Daten bedeuten nicht unbegrenzte Haltbarkeit. Die App prüft keine tatsächliche Lagerfähigkeit, Qualität oder Garzustände.
+- Ist noch keine passende Mahlzeit gewählt, steht **Später einplanen** zur Verfügung. Die Reste bleiben im Vorräte-Tab, bis du sie einplanst, eine freie Menge entfernst oder den Verbrauch buchst.

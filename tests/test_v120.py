@@ -161,7 +161,7 @@ class Upgrade120(unittest.TestCase):
         self.store.initialize()
         x=self.call()
         self.assertEqual(x["days"][0]["meals"]["lunch"]["recipe_id"],r["id"])
-        self.assertEqual(self.store.diagnostics()["schema"],"7")
+        self.assertEqual(self.store.diagnostics()["schema"],"8")
         self.assertFalse(x["settings"]["people"][0]["nutrition"])
         self.assertEqual(x["prepared_batches"],[])
 
@@ -260,7 +260,7 @@ class Upgrade120(unittest.TestCase):
         self.store.initialize()
         self.store.initialize()
         x=self.call()
-        self.assertEqual(self.store.diagnostics()["schema"],"7")
+        self.assertEqual(self.store.diagnostics()["schema"],"8")
         old=x["recipes"][0]
         self.assertIsNone(old["created_at"])
         self.assertEqual(old["ratings"],{"b":4})

@@ -39,7 +39,7 @@ console.log(JSON.stringify(map));
 # exercises the actual UI without using those assets or publishing screenshots.
 if os.environ.get("EP_PREVIEW_SMOKE") == "1":
     icon_paths = "{}"
-    output = root.parent / "preview-smoke-v1.2.1"
+    output = root.parent / "preview-smoke-v1.2.2"
     output.mkdir(exist_ok=True)
 else:
     icon_paths = subprocess.check_output(
@@ -251,6 +251,43 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Würfeln",exact=True).click()
     page.locator("dialog").wait_for(state="hidden")
     assert "Nur Favoriten" in page.locator("essensplanung-panel").inner_text() or page.get_by_text("Nur Favoriten:",exact=False).count()>0
+    # Real end-to-end leftover wizard, including an explicit next-week change.
+    store.today=lambda:date(2027,1,3)
+    source_recipe=by_name["Gemüse-Curry"]
+    request("meal",{"day":"2027-01-03","slot":"dinner","recipe_id":source_recipe["id"]})
+    result=request("recipe",{"name":"Reispfanne aus Resten","categories":["lunch","dinner"],"servings":2,"details":{"meal_type":"cook"},
+        "ingredients":[{"name":"gekochter Reis","amount":400,"unit":"g"},{"name":"Paprika","amount":100,"unit":"g"}]})
+    dest=next(r for r in result["recipes"] if r["name"]=="Reispfanne aus Resten")
+    store.request("meal","2027-01-04",{"day":"2027-01-04","slot":"dinner","recipe_id":dest["id"]})
+    page.set_viewport_size({"width":1600,"height":1240})
+    page.evaluate("document.querySelector('essensplanung-panel').load()")
+    page.locator('[data-act="leftover-register"][data-day="2027-01-03"][data-slot="dinner"]').click()
+    page.get_by_role("button",name="Einzelne Zutat",exact=True).click()
+    page.locator('input[name="name"]').fill("Reis")
+    page.locator('input[name="quantity"]').fill("250")
+    page.locator('input[name="best_before"]').fill("2027-01-04")
+    page.locator("dialog").screenshot(path=str(output/"reste-erfassen.png"),animations="disabled")
+    page.get_by_role("button",name="Speichern & einplanen",exact=True).click()
+    page.locator('form[data-form="leftover-search"]').wait_for()
+    page.locator('input[name="target_day"]').fill("2027-01-04")
+    page.locator('select[name="recipe_pool"]').select_option("all")
+    page.get_by_role("button",name="Passende Rezepte suchen",exact=True).click()
+    page.locator('form[data-form="leftover-apply"]').wait_for()
+    page.locator('button[data-act="leftover-select"]').filter(has_text="Reispfanne aus Resten").click()
+    assert page.locator('#leftover-cover').input_value()=="250"
+    assert "150 g" in page.locator("#leftover-remainder").inner_text()
+    page.locator('input[name="replace"]').check()
+    page.locator('input[name="confirmed"]').check()
+    page.locator("dialog").screenshot(path=str(output/"reste-teilmenge.png"),animations="disabled")
+    page.get_by_role("button",name="Rest & Mahlzeit einplanen",exact=True).click()
+    page.locator(".week-table .leftover-badge").wait_for()
+    assert "150 g" in page.locator(".week-table .leftover-badge").first.inner_text()
+    target_result=store.request("get","2027-01-04",{})
+    assert next(i for i in target_result["shopping"] if i["name"]=="gekochter Reis")["amount"]==150
+    page.screenshot(path=str(output/"reste-wochenplan.png"),animations="disabled")
+    page.get_by_role("button",name="Vorräte",exact=True).click()
+    page.get_by_text("Zutatenreste",exact=True).wait_for()
+    page.screenshot(path=str(output/"reste-vorrat.png"),animations="disabled")
     assert not errors, errors
     browser.close()
     print("Expanded real dashboard previews and interactive smoke checks with synthetic data succeeded.")

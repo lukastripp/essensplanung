@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.2.2 – Resteverwertung:** Direkt an der Mahlzeit tatsächliche Restportionen oder Zutatenmengen erfassen, passende Rezepte für einen Folgetag aus Favoriten oder allen Rezepten suchen und den Wochenplan nach Bestätigung umplanen. Vergleichbare Mengen werden anteilig verrechnet; keine automatische Umrechnung zwischen rohen und gegarten Mengen. SQLite-Schema 8.
+
 **Version 1.2.1 – Favoriten & Rezeptliste:** Jede vorhandene persönliche Bewertung (1–5 Sterne) macht ein Rezept zum gemeinsamen Favoriten. Beim Würfeln kann ausschließlich dieser Bestand gewählt werden. Kachel-/Listenansicht, kombinierbare Filter und Sortierung nach Bewertung bzw. Hinzufügedatum. Neue Rezepte erhalten einen lokalen Erstellungszeitstempel; alte ohne Datum bleiben als unbekannt gekennzeichnet. Automatisches Upgrade auf SQLite-Schema 7.
 
 **Version 1.2.0 – großes Stable-Update:** freiwillige individuelle Ernährungsprofile mit geplanter Tages-/Wochenübersicht, Meal-Prep und vorbereitete Portionen im Gefrierschrank/Kühlschrank, persönliche Bewertungsgewichtung, Rezeptstatistiken, Zeitbudgets, verknüpfte Vorbereitungsrezepte und intelligente Einkaufsoptimierung. Alle neuen Funktionen sind grafisch bedienbar; die vorhandene SQLite-Datenbank wird automatisch auf Schema 6 erweitert.
@@ -35,6 +37,7 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 | [Woche würfeln](docs/preview/wuerfeln.png) | Planungsprofile, Wiederholungsabstand, Vorkochen, Vorratsnutzung und frische Zutaten. |
 | [Rezeptbuch](docs/preview/rezepte.png) · [Liste](docs/preview/rezepte-liste.png) · [Favoriten](docs/preview/rezepte-favoriten.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, kombinierte Filter, Bewertung, Hinzufügedatum, Statistik und Rezeptdetails. |
 | [Meal-Prep](docs/preview/mealprep.png) | Kochmengen, Reste und Reservierung vorbereiteter Portionen. |
+| [Reste erfassen](docs/preview/reste-erfassen.png) · [Teilmengen](docs/preview/reste-teilmenge.png) · [Wochenplan](docs/preview/reste-wochenplan.png) · [Restbestand](docs/preview/reste-vorrat.png) | Tatsächliche Zutatenreste erfassen, Vorschläge wählen und die Restmenge für den Folgetag reservieren. |
 | [Vorräte](docs/preview/vorraete.png) · [Charge](docs/preview/charge.png) | Grundvorräte/Mengen und vorbereitete Portionen mit Lagerort und Reservierungen. |
 | [Einkaufsliste](docs/preview/einkaufsliste.png) | Kategorien, Wochenbedarf und Herkunft pro Zutat. |
 | [Integrierte Anleitung](docs/preview/anleitung.png) · [Mobil](docs/preview/mobil.png) | Schritt-für-Schritt-Hilfe im Dashboard. |
@@ -87,7 +90,7 @@ wie oben ab Schritt 5 durchführen. Das Frontend ist bereits enthalten;
 3. Home Assistant neu starten. Der bisherige Eintrag `essensplanung:` wird
    einmalig automatisch als Home-Assistant-Konfigurationseintrag übernommen.
    Die bestehende Datenbank wird weiterverwendet; ältere Schemas 1–4 werden
-   transaktional auf Schema 7 erweitert.
+   transaktional auf Schema 8 erweitert.
 4. Einstellungen → Geräte & Dienste: **Essensplanung** prüfen. Das Panel lädt
    seine gebündelte JavaScript-Datei automatisch; Browser/App ggf. neu laden.
 
@@ -155,6 +158,17 @@ bisherigen Integrationsdateien wiederherstellen. Keine migrierte DB mit einer
 - **Tagesansicht** ist ein separater kompakter Tab für Smartphone/Küchentablet.
   Dort können Mahlzeiten, Notiz, Vorbereitungsrezepte, Mitnehm-Portionen und
   Resteverknüpfungen des ausgewählten Tages aufgerufen werden.
+
+### Tatsächlich übrig geblieben? – Resteverwertung
+
+- Im Wochenplan oder in der Tagesansicht an einer belegten Mahlzeit **Reste übrig** wählen.
+- **Fertiges Gericht:** Rezept und tatsächliche übrige Anzahl ganzer Portionen speichern. Zieltag und Mahlzeit prüfen, bewusst übernehmen. Nur fehlende Portionen erzeugen neuen Zutatenbedarf; die ursprüngliche Einkaufsliste bleibt unverändert.
+- **Einzelne Zutat:** z. B. 250 g Reis, gekocht/zubereitet, optional eigene Lagerdatumsangabe und Notiz. Zutatenreste sind getrennt von den normalen Rohwaren-Vorräten gespeichert.
+- Folgetag / gewünschte Mahlzeit wählen, alle Rezepte oder nur Favoriten durchsuchen. Rezeptnamen und passende Zutaten werden mit gleichem oder ähnlichem Produktnamen gefunden; Vorschläge halten Saison, Teilnahme, Kochlimit und Sperren ein. Bestehende einfache Mahlzeiten werden erst nach ausdrücklicher Bestätigung ersetzt.
+- Beispiel: Zielrezept braucht **400 g ausdrücklich gekochten Reis**, 250 g Rest werden eingesetzt, **150 g** bleiben zusätzlich zuzubereiten. Bei unklarer Form oder Trockenreis keine automatische Umrechnung. Manuell in der Rezept-Einheit anrechnen, sofern die Menge selbst geprüft ist; ohne bestätigte Anrechnung kein Abzug. Aktuell ein Zutatenrest je Zielmahlzeit.
+- Rest bleibt über Wochen hinweg reserviert. Verbrauch am Zieltag bestätigen; nach Rückbuchung kann die Reservierung gelöst werden. Unter Vorräte → Zutatenreste bzw. Vorbereitete Portionen erneut einplanen. Eigenes Lagerdatum und Eignung prüfen; keine automatische Haltbarkeitsbestimmung.
+
+[Ausführliche Anleitung mit Beispielen](docs/HOWTO.md#20-tatsächliche-reste-einfach-weiterverwenden)
 
 ### Essensbedarf, Meal-Prep und Reste
 - **Anwesenheit und Essensbedarf sind getrennt.** Standard für bisherige Daten:
@@ -500,7 +514,7 @@ Anwesenheit importiert wurde. Bestehende Haushalte werden nicht neu befüllt.
   Transaktions-Rollback), lesende Diagnose, fehlende DB und begrenzte Logs.
 - SQLite-Tests für Startplan, Persistenz, Portionsskalierung, Eingabeprüfung,
   Foto-Speicher, Archiv, Würfeln, Anwesenheit je Mahlzeit, Tages-Schnellwahl,
-  Schema-1/2/3/4/5/6-Upgrade auf Schema 7, Fixieren, Drag-&-Drop-Verschiebelogik,
+  Schema-1/2/3/4/5/6/7-Upgrade auf Schema 8, Fixieren, Drag-&-Drop-Verschiebelogik,
   zusammengesetzte Mahlzeiten, Platzhalter, Vorbereitung und 28-Tage-Anwesenheitsimport.
 - Zusätzliche Tests für dynamische Personen, Einkaufsmengen und Vorräte, Wochenstatus,
   Saisonregeln, Rezeptlöschung und persistente Reminder mit Wiederholungsversuchen;

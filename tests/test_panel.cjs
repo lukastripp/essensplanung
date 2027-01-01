@@ -149,6 +149,12 @@ const hass={callWS:async q=>{
   assert.match(panel.shadowRoot.innerHTML,/Diagnose, Datenschutz und Sicherung/);
   assert.equal(requests.length,beforeHelp);
   await click('tab',{key:'week'});
+  const register=panel.renderLeftoverRegister({day,slot:'dinner',ids:[1],kind:'ingredient'});
+  assert.match(register,/Einzelne Zutat/);
+  assert.match(register,/Speichern & einplanen/);
+  const leftoverForm=panel.renderLeftoverPlanning({kind:'ingredient',lot:{name:'Reis',unit:'g',available:250,ready_on:day},targetDay:'2026-12-29',targetSlot:'dinner',pool:'all',selected:0,result:{target_day:'2026-12-29',target_slot:'dinner',demand:2,available:250,choices:[{recipe_id:1,name:'Reispfanne',ingredient:'gekochter Reis',recipe_unit:'g',required:400,comparable:true,suggested_use:250,suggested_cover:250}]}});
+  assert.match(leftoverForm,/Noch zuzubereiten \/ einzukaufen: 150 g/);
+  assert.match(leftoverForm,/Nur Favoriten/);
   assert.match(panel.shadowRoot.innerHTML,/To-go \/ schnell/);
   assert.match(panel.shadowRoot.innerHTML,/Vorbereitung \/ Backen/);
   await click('generate');
@@ -397,4 +403,4 @@ const hass={callWS:async q=>{
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
 // Cumulative 1.2 UI contracts (browser clicks exercised in generate_preview.py).
-for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.1'])assert.ok(source.includes(needle),needle);
+for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.2'])assert.ok(source.includes(needle),needle);

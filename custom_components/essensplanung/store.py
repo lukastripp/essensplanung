@@ -22,7 +22,7 @@ ACTION_LABELS = {
     "recipe": "Rezept speichern", "archive": "Archivstatus ändern",
     "generate": "Woche würfeln", "settings": "Einstellungen speichern",
     "export_recipes": "Rezept-Export", "import_recipes": "Rezept-Import",
-    "prepared_batch": "Vorbereitete Portionen", "pantry_consume": "Vorrat buchen", "get": "Wochenplan abrufen", "photo": "Rezeptfoto abrufen", "shopping_manual":"Manueller Einkauf", "pantry":"Vorrat ändern", "recipe_rating":"Rezeptbewertung", "duplicate_recipe":"Rezept duplizieren", "template":"Wochenvorlage", "recurring":"Wiederholung", "kitchen_timer":"Küchentimer",
+    "leftover": "Reste erfassen und einplanen", "prepared_batch": "Vorbereitete Portionen", "pantry_consume": "Vorrat buchen", "get": "Wochenplan abrufen", "photo": "Rezeptfoto abrufen", "shopping_manual":"Manueller Einkauf", "pantry":"Vorrat ändern", "recipe_rating":"Rezeptbewertung", "duplicate_recipe":"Rezept duplizieren", "template":"Wochenvorlage", "recurring":"Wiederholung", "kitchen_timer":"Küchentimer",
     "shopping_item": "Einkaufsliste ändern", "shopping_product": "Vorrat/Kategorie ändern", "delete_recipe": "Rezept löschen",
 }
 
@@ -403,7 +403,7 @@ class MealStore:
                 PRIMARY KEY(day,slot))""")
             db.execute("CREATE INDEX IF NOT EXISTS meal_recipe ON meal(recipe_id,day)")
             version = db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()
-            if version and version["value"] not in ("1", "2", "3", "4", "5", "6", "7"):
+            if version and version["value"] not in ("1", "2", "3", "4", "5", "6", "7", "8"):
                 raise ValueError("Nicht unterstützte Datenbankversion.")
             # Additive, transactional migration: preserve every existing meal and recipe.
             columns = {r["name"] for r in db.execute("PRAGMA table_info(meal)")}
@@ -464,6 +464,23 @@ class MealStore:
                 location TEXT NOT NULL, ready_on TEXT NOT NULL, best_before TEXT,
                 origin_day TEXT, planned INTEGER NOT NULL DEFAULT 0 CHECK(planned IN (0,1)),
                 note TEXT NOT NULL DEFAULT '', UNIQUE(origin_day,recipe_id))""")
+            column("prepared_batch", "actual_source_day", "TEXT")
+            column("prepared_batch", "actual_source_slot", "TEXT")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS actual_leftover_source ON prepared_batch(actual_source_day,actual_source_slot,recipe_id) WHERE actual_source_day IS NOT NULL")
+            db.execute("""CREATE TABLE IF NOT EXISTS food_leftover(
+                id TEXT PRIMARY KEY, name TEXT NOT NULL, quantity REAL NOT NULL CHECK(quantity>=0),
+                unit TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('prepared','raw')),
+                ready_on TEXT NOT NULL, best_before TEXT, location TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
+                source_slot TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS food_leftover_use(
+                day TEXT NOT NULL, slot TEXT NOT NULL, leftover_id TEXT NOT NULL REFERENCES food_leftover(id),
+                recipe_id INTEGER NOT NULL REFERENCES recipe(id), quantity REAL NOT NULL CHECK(quantity>0),
+                ingredient_index INTEGER NOT NULL, ingredient_name TEXT NOT NULL, ingredient_unit TEXT NOT NULL,
+                ingredient_amount REAL, recipe_servings INTEGER NOT NULL, covered_amount REAL,
+                covered_portions INTEGER NOT NULL, deduct INTEGER NOT NULL DEFAULT 0 CHECK(deduct IN (0,1)),
+                used INTEGER NOT NULL DEFAULT 0 CHECK(used IN (0,1)), PRIMARY KEY(day,slot),
+                FOREIGN KEY(day,slot) REFERENCES meal(day,slot) ON DELETE CASCADE)""")
+            db.execute("CREATE INDEX IF NOT EXISTS food_leftover_reservations ON food_leftover_use(leftover_id)")
             column("meal", "prepared_id", "TEXT REFERENCES prepared_batch(id)")
             column("meal", "prepared_portions", "INTEGER")
             column("meal", "prepared_used", "INTEGER NOT NULL DEFAULT 0")
@@ -515,7 +532,7 @@ class MealStore:
                     db.execute(f"""INSERT OR IGNORE INTO person_attendance(day,slot,person_id,home)
                         SELECT day,slot,?,{k} FROM meal_attendance WHERE {k} IS NOT NULL""", (k,))
             if not version:
-                db.execute("INSERT INTO meta VALUES('schema','7')")
+                db.execute("INSERT INTO meta VALUES('schema','8')")
                 if initial_people is not None:
                     # Fresh households only: preserve every existing person on upgrade.
                     if not 1 <= len(initial_people) <= MAX_PEOPLE:
@@ -529,9 +546,9 @@ class MealStore:
                         db.execute("INSERT INTO person(id,name,position) VALUES(?,?,?)", (pid, name, pos))
                 if seed_demo:
                     self.seed(db)
-            elif version["value"] != "7":
-                db.execute("UPDATE meta SET value='7' WHERE key='schema'")
-        self.log("info", "SQLite initialisiert; Schema 7 bereit.")
+            elif version["value"] != "8":
+                db.execute("UPDATE meta SET value='8' WHERE key='schema'")
+        self.log("info", "SQLite initialisiert; Schema 8 bereit.")
 
     def seed(self, db):
         start = parse_date(SEED_WEEK)
@@ -618,7 +635,7 @@ class MealStore:
                 result["page_size"] = db.execute("PRAGMA page_size").fetchone()[0]
                 result["page_count"] = db.execute("PRAGMA page_count").fetchone()[0]
                 result["free_pages"] = db.execute("PRAGMA freelist_count").fetchone()[0]
-                for table in ("recipe", "attendance", "meal_attendance", "meal", "meal_extra", "day_recipe", "person", "person_attendance", "shopping_product", "shopping_week", "day_reminder", "meal_participation", "recipe_rating", "shopping_manual", "product_alias", "pantry", "week_template", "recurring_meal", "recurring_applied", "kitchen_timer", "prepared_batch", "meta"):
+                for table in ("recipe", "attendance", "meal_attendance", "meal", "meal_extra", "day_recipe", "person", "person_attendance", "shopping_product", "shopping_week", "day_reminder", "meal_participation", "recipe_rating", "shopping_manual", "product_alias", "pantry", "week_template", "recurring_meal", "recurring_applied", "kitchen_timer", "prepared_batch", "food_leftover", "food_leftover_use", "meta"):
                     result["tables"].append({"name": table, "rows": db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]})
                 result["status"] = "ok"
                 if check:
@@ -702,13 +719,14 @@ class MealStore:
                 recurring_count=self.apply_recurring(db,start,auto=True)
             if recurring_count:
                 self.log("info",f"{recurring_count} wiederkehrende Mahlzeit(en) automatisch eingeplant.")
-        with self.connect(action not in ("get", "photo", "export_recipes")) as db:
+        with self.connect(action not in ("get", "photo", "export_recipes") and not (action=="leftover" and data.get("operation")=="suggest")) as db:
             if action == "export_recipes":
                 return self.export_recipes(db, data)
             if action == "photo":
                 rid = self.require_recipe(db, data["id"])
                 return {"photo": db.execute("SELECT photo FROM recipe WHERE id=?", (rid,)).fetchone()["photo"]}
             notice = ""
+            leftover_focus = None
             if action in ("attendance", "day_note", "meal"):
                 day = parse_date(data["day"])
                 if not start <= day <= end:
@@ -755,6 +773,10 @@ class MealStore:
                 self.consume_pantry(db, data)
             elif action == "prepared_batch":
                 notice = self.batch_action(db, data)
+            elif action == "leftover":
+                if data.get("operation")=="suggest":
+                    return self.leftover_suggest(db,data)
+                notice,leftover_focus = self.leftover_action(db,data)
             elif action == "recipe_rating":
                 self.rate_recipe(db,data)
             elif action == "duplicate_recipe":
@@ -774,7 +796,10 @@ class MealStore:
                 self.save_settings(db, data)
             elif action != "get":
                 raise ValueError("Unbekannte Aktion.")
-            return self.snapshot(db, start, notice)
+            result=self.snapshot(db, start, notice)
+            if leftover_focus:
+                result["leftover_focus"]=leftover_focus
+            return result
 
     @staticmethod
     def people(db, active_only=False):
@@ -1091,7 +1116,7 @@ class MealStore:
     @staticmethod
     def empty_meal():
         return {"recipe_id": None, "recipe_ids": [], "note": "", "locked": False,
-                "portions": None, "kind": "meal", "title": "", "event_type": "", "cook_portions": None, "source_day": None, "source_slot": None, "prepared_id":None, "prepared_portions":None, "prepared_used":False}
+                "portions": None, "kind": "meal", "title": "", "event_type": "", "cook_portions": None, "source_day": None, "source_slot": None, "prepared_id":None, "prepared_portions":None, "prepared_used":False, "food_leftover":None}
 
     @staticmethod
     def meal_filled(m):
@@ -1107,6 +1132,12 @@ class MealStore:
             rows[(r["day"], r["slot"])] = m
         for r in db.execute("SELECT * FROM meal_extra WHERE day BETWEEN ? AND ? ORDER BY day,slot,position", (first, last)):
             rows[(r["day"], r["slot"])]["recipe_ids"].append(r["recipe_id"])
+        for r in db.execute("""SELECT u.*,l.name AS leftover_name,l.unit AS leftover_unit,l.state,l.ready_on,l.best_before
+                               FROM food_leftover_use u JOIN food_leftover l ON l.id=u.leftover_id
+                               WHERE u.day BETWEEN ? AND ?""", (first,last)):
+            rows[(r["day"],r["slot"])]["food_leftover"]={**dict(r),"used":bool(r["used"]),"deduct":bool(r["deduct"])}
+        for m in rows.values():
+            m.setdefault("food_leftover",None)
         return rows
 
     def save_meal(self, db, day, data):
@@ -1162,7 +1193,7 @@ class MealStore:
             if (parse_date(day)-parse_date(source_day)).days > 7:
                 raise ValueError("Reste-Verknüpfung maximal sieben Tage zurück; Lagerfähigkeit selbst prüfen.")
             source = self.read_meals(db,source_day,source_day).get((source_day,source_slot))
-            if not source or not source["recipe_ids"] or source["kind"]!="meal" or source["source_day"] or source["prepared_id"]:
+            if not source or not source["recipe_ids"] or source["kind"]!="meal" or source["source_day"] or source["prepared_id"] or source["food_leftover"]:
                 raise ValueError("Ursprungsmahlzeit fehlt oder ist selbst ein Rest.")
             if kind!="meal" or cook is not None:
                 raise ValueError("Restemahlzeit darf keine neue Kochmenge haben.")
@@ -1176,6 +1207,8 @@ class MealStore:
             if ids!=old["recipe_ids"] or kind!="meal" or source_day:
                 raise ValueError("Zuerst die verknüpften Restemahlzeiten lösen.")
         prepared = data.get("prepared_id") or None
+        if old["food_leftover"] and (ids!=old["recipe_ids"] or kind!="meal" or prepared or source_day or cook!=old["cook_portions"] or portions!=old["portions"]):
+            raise ValueError("Zutatenrest zuerst lösen bzw. gebuchte Entnahme zurücknehmen.")
         if old["prepared_used"] and (prepared!=old["prepared_id"] or ids!=old["recipe_ids"] or kind!="meal" or source_day or cook is not None or portions!=old["portions"]):
             raise ValueError("Gebuchte Entnahme zuerst rückgängig machen, bevor die Mahlzeit geändert wird.")
         if prepared and (kind!="meal" or cook is not None or source_day or not isinstance(prepared,str)):
@@ -1233,7 +1266,7 @@ class MealStore:
             return
         rows = self.read_meals(db, min(a[0], b[0]), max(a[0], b[0]))
         ra, rb = rows.get(a, self.empty_meal()), rows.get(b, self.empty_meal())
-        if any(m["source_day"] or m["prepared_id"] for m in (ra,rb)) or any(db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?",x).fetchone() for x in (a,b)):
+        if any(m["source_day"] or m["prepared_id"] or m["food_leftover"] for m in (ra,rb)) or any(db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?",x).fetchone() for x in (a,b)):
             raise ValueError("Verknüpfte Restemahlzeiten bitte vor dem Verschieben lösen.")
         if ra["locked"] or rb["locked"]:
             raise ValueError("Fixierte Mahlzeiten können nicht verschoben werden.")
@@ -1426,7 +1459,7 @@ class MealStore:
                 people = sum(p["participation"][slot].values())
                 row = existing.get((day,slot), self.empty_meal())
                 chosen = (target is None or (day == target["day"] and slot == target["slot"]))
-                protected = row["kind"] == "event" or bool(row["title"]) or len(row["recipe_ids"]) > 1 or row["source_day"] or row["prepared_id"] or row["cook_portions"] or db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?", (day,slot)).fetchone()
+                protected = row["kind"] == "event" or bool(row["title"]) or len(row["recipe_ids"]) > 1 or row["source_day"] or row["prepared_id"] or row["food_leftover"] or row["cook_portions"] or db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?", (day,slot)).fetchone()
                 if chosen and people and not row["locked"] and not protected and not (fill_only and self.meal_filled(row)):
                     targets.append((day,slot,row))
                 elif people:
@@ -1730,17 +1763,28 @@ class MealStore:
         contributions = []
         missing = []
 
-        def add_ingredients(recipe, portions, day, slot):
+        def add_ingredients(recipe, portions, day, slot, food=None):
             if not recipe["ingredients"]:
                 missing.append({"day": day, "slot": slot, "name": recipe["name"]})
-            for ing in recipe["ingredients"]:
+            for index,ing in enumerate(recipe["ingredients"]):
                 name, unit, quantity = ing["name"], ing["unit"], ing["amount"]
-                contributions.append((ing, None if quantity is None else quantity * portions / recipe["servings"], {"day":day,"slot":slot,"name":recipe["name"]}))
+                required=None if quantity is None else quantity*portions/recipe["servings"]
+                if food and food["deduct"] and food["recipe_id"]==recipe["id"] and food["ingredient_index"]==index:
+                    valid=(food["ingredient_name"]==name and food["ingredient_unit"]==unit and
+                           food["ingredient_amount"]==quantity and food["recipe_servings"]==recipe["servings"] and
+                           food["ready_on"]<=day and (food["used"] or not food["best_before"] or day<=food["best_before"]))
+                    if valid and required is not None:
+                        required=max(0,required-food["covered_amount"])
+                        if required<=1e-9:
+                            continue
+                    elif valid and required is None and portions==food["covered_portions"]:
+                        continue
+                contributions.append((ing, required, {"day":day,"slot":slot,"name":recipe["name"]}))
                 key = (name.casefold(), unit.casefold(), quantity is None)
                 if key not in aggregate:
                     aggregate[key] = {"name": name, "unit": unit, "amount": None if quantity is None else 0}
                 if quantity is not None:
-                    aggregate[key]["amount"] += quantity * portions / recipe["servings"]
+                    aggregate[key]["amount"] += required
 
         first, last = start.isoformat(), (start+timedelta(days=6)).isoformat()
         day_recipes = {}
@@ -1774,6 +1818,16 @@ class MealStore:
                 m["prepared_covered"]=min(demand,m["prepared_portions"] or 0) if batch else 0
                 m["prepared_shortfall"]=bool(batch and demand!=(m["prepared_portions"] or 0))
                 m["prepared_recipe_id"]=batch["recipe_id"] if batch else None
+                if m["food_leftover"]:
+                    food=m["food_leftover"]
+                    r=by_id.get(food["recipe_id"],{})
+                    idx=food["ingredient_index"]
+                    ing=r.get("ingredients",[])[idx] if 0<=idx<len(r.get("ingredients",[])) else {}
+                    food["recipe_required"]=(ing.get("amount")*demand/r["servings"] if ing.get("amount") is not None and r.get("servings") else None)
+                    food["review"]=bool(demand!=food["covered_portions"] or ing.get("name")!=food["ingredient_name"] or
+                        ing.get("unit")!=food["ingredient_unit"] or ing.get("amount")!=food["ingredient_amount"] or r.get("servings")!=food["recipe_servings"] or
+                        (not food["used"] and food["best_before"] and day>food["best_before"]))
+                    food["remaining_amount"]=(max(0,food["recipe_required"]-(food["covered_amount"] or 0)) if not food["review"] and food["recipe_required"] is not None else None)
                 if batch and not m["prepared_used"] and (batch["ready_on"]>day or batch["best_before"] and batch["best_before"]<day):
                     m["prepared_shortfall"]=True
                     m["prepared_covered"]=0
@@ -1782,7 +1836,7 @@ class MealStore:
                 for rid in m["recipe_ids"]:
                     quantity=total-(m["prepared_covered"] if rid==m["prepared_recipe_id"] else 0)
                     if quantity>0:
-                        add_ingredients(by_id[rid], quantity, day, slot)
+                        add_ingredients(by_id[rid], quantity, day, slot, m["food_leftover"])
             prep = day_recipes.get(day, [])
             for item in prep:
                 recipe = by_id[item["recipe_id"]]
@@ -1795,7 +1849,7 @@ class MealStore:
             if item["amount"] is not None:
                 item["amount"] = round(item["amount"], 3)
         return {"week": start.isoformat(), "days": days, "recipes": recipes, "shopping": shopping, "shopping_grouped": grouped_shopping(db, first, contributions), "shopping_categories": list(SHOP_CATEGORIES), "missing": missing, "notice": notice, "settings": self.settings(db),
-                "leftover_candidates":leftover_candidates, "prepared_batches":list(batches.values()), "pantry":self.pantry_items(db), "templates":[dict(r) for r in db.execute("SELECT id,name FROM week_template ORDER BY name")],
+                "leftover_candidates":leftover_candidates, "food_leftovers":self.food_leftovers(db), "prepared_batches":list(batches.values()), "pantry":self.pantry_items(db), "templates":[dict(r) for r in db.execute("SELECT id,name FROM week_template ORDER BY name")],
                 "recurring":[dict(r) for r in db.execute("SELECT * FROM recurring_meal ORDER BY weekday,slot")], "timers":self.timers(db)}
 
     def meal_demand(self,db,day,slot,row,presence=None):
@@ -1905,6 +1959,8 @@ class MealStore:
             if planned and qty>(note["portions"] or db.execute("SELECT servings FROM recipe WHERE id=?", (rid,)).fetchone()[0]):
                 raise ValueError("Geplante Portionen überschreiten die Menge der Tagesnotiz.")
         if old:
+            if old["actual_source_day"] and rid!=old["recipe_id"]:
+                raise ValueError("Ein erfasster Mahlzeitenrest kann nicht umgewidmet werden.")
             linked=db.execute("SELECT day,prepared_portions,prepared_used FROM meal WHERE prepared_id=?", (bid,)).fetchall()
             if linked and (old["recipe_id"]!=rid or old["origin_day"]!=origin or old["planned"]==0 and planned):
                 raise ValueError("Verknüpfte Charge kann nicht umgewidmet werden.")
@@ -1919,6 +1975,280 @@ class MealStore:
             location=excluded.location,ready_on=excluded.ready_on,best_before=excluded.best_before,origin_day=excluded.origin_day,
             planned=excluded.planned,note=excluded.note""", (bid or uuid.uuid4().hex,rid,qty,location,ready,best,origin,planned,clean(data.get("note",""),250)))
         return "Vorbereitete Portionen gespeichert."
+
+    @staticmethod
+    def food_available(db, lid):
+        row=db.execute("SELECT quantity FROM food_leftover WHERE id=?", (lid,)).fetchone()
+        if not row:
+            return 0
+        reserved=db.execute("SELECT COALESCE(SUM(quantity),0) FROM food_leftover_use WHERE leftover_id=? AND used=0", (lid,)).fetchone()[0]
+        return round(max(0,row["quantity"]-reserved),6)
+
+    def food_leftovers(self,db):
+        return [{**dict(r),"available":self.food_available(db,r["id"]),
+                 "reservations":[{**dict(u),"used":bool(u["used"])} for u in db.execute(
+                     "SELECT day,slot,quantity,used FROM food_leftover_use WHERE leftover_id=? ORDER BY day,slot",(r["id"],))]}
+                for r in db.execute("SELECT * FROM food_leftover ORDER BY ready_on DESC,id")]
+
+    @staticmethod
+    def leftover_match(db, name, candidate):
+        # Remove explicit preparation descriptors for discovery only, never for a conversion.
+        def key(text):
+            value=re.sub(r"\b(?:gekocht(?:e[rsnm]?)?|gegart(?:e[rsnm]?)?|ungekocht(?:e[rsnm]?)?|roh(?:e[rsnm]?)?|trocken(?:e[rsnm]?)?)\b"," ",normalized(text))
+            value=" ".join(value.strip(" ,()-").split())
+            return canonical_product(db,value)[0] if value else ""
+        a,b=key(name),key(candidate)
+        if not a or not b:
+            return 0
+        if a==b:
+            return 2
+        # Word boundaries give useful suggestions such as Reis / Basmatireis only
+        # if the stored wording actually contains a separate matching word.
+        return int(bool(re.search(r"(?<!\w)"+re.escape(a)+r"(?!\w)",b) or re.search(r"(?<!\w)"+re.escape(b)+r"(?!\w)",a)))
+
+    @staticmethod
+    def explicit_ingredient_state(name):
+        n=normalized(name)
+        if re.search(r"\b(?:ungekocht(?:e[rsnm]?)?|roh(?:e[rsnm]?)?|trocken(?:e[rsnm]?)?)\b",n):
+            return "raw"
+        if re.search(r"\b(?:gekocht(?:e[rsnm]?)?|gegart(?:e[rsnm]?)?)\b",n):
+            return "prepared"
+        return None
+
+    def leftover_target_protected(self,db,day,slot,row):
+        return bool(row["locked"] or row["kind"]=="event" or row["title"] or len(row["recipe_ids"])>1
+                    or row["source_day"] or row["prepared_id"] or row["food_leftover"] or row["cook_portions"]
+                    or db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?",(day,slot)).fetchone())
+
+    def leftover_other_cooking(self,db,day,slot):
+        if slot=="breakfast":
+            return False
+        for other in ("lunch","dinner"):
+            if other==slot:
+                continue
+            row=self.read_meals(db,day,day).get((day,other),self.empty_meal())
+            demand=self.meal_demand(db,day,other,row)
+            if row["kind"]=="event" or row["source_day"] or not (demand or row["cook_portions"]):
+                continue
+            batch=db.execute("SELECT recipe_id,ready_on,best_before FROM prepared_batch WHERE id=?",(row["prepared_id"],)).fetchone() if row["prepared_id"] else None
+            for rid in row["recipe_ids"]:
+                recipe=self.recipe_dict(db.execute("SELECT * FROM recipe WHERE id=?",(rid,)).fetchone())
+                covered=batch and batch["recipe_id"]==rid and (row["prepared_portions"] or 0)>=demand and batch["ready_on"]<=day and (not batch["best_before"] or batch["best_before"]>=day)
+                if recipe["effective_meal_type"] in ("cook","prep") and not covered:
+                    return True
+        return False
+
+    def leftover_suggest(self,db,data):
+        kind=data.get("kind")
+        table={"ingredient":"food_leftover","portion":"prepared_batch"}.get(kind)
+        if not table:
+            raise ValueError("Unbekannte Rest-Art.")
+        lid=clean(data["id"],64)
+        lot=db.execute(f"SELECT * FROM {table} WHERE id=?",(lid,)).fetchone()
+        if not lot:
+            raise ValueError("Rest nicht gefunden.")
+        lot=dict(lot)
+        day=parse_date(data["target_day"]).isoformat()
+        slot=data.get("target_slot")
+        if slot not in MEALS:
+            raise ValueError("Ungültige Zielmahlzeit.")
+        pool=data.get("recipe_pool","all")
+        if pool not in ("all","rated"):
+            raise ValueError("Unbekannte Rezept-Auswahl.")
+        source_day=lot["ready_on"] if kind=="ingredient" else lot.get("actual_source_day")
+        source_slot=lot.get("source_slot") if kind=="ingredient" else lot.get("actual_source_slot")
+        if day<lot["ready_on"] or lot["best_before"] and day>lot["best_before"]:
+            raise ValueError("Ziel liegt außerhalb des eingetragenen Lagerzeitraums.")
+        if source_slot and source_day==day and MEALS.index(slot)<=MEALS.index(source_slot):
+            raise ValueError("Ziel muss nach der Ursprungsmahlzeit liegen.")
+        if day<self.today().isoformat():
+            raise ValueError("Bitte einen heutigen oder zukünftigen Tag auswählen.")
+        row=self.read_meals(db,day,day).get((day,slot),self.empty_meal())
+        current_names=[r[0] for rid in row["recipe_ids"] for r in db.execute("SELECT name FROM recipe WHERE id=?",(rid,))]
+        demand=self.meal_demand(db,day,slot,row)
+        available=self.food_available(db,lid) if kind=="ingredient" else self.batch_available(db,lid)
+        result={"target_day":day,"target_slot":slot,"demand":demand,"available":available,"current":row["title"] or " + ".join(current_names),
+                "current_ids":row["recipe_ids"],"requires_replace":bool(self.meal_filled(row)),"choices":[],"blocked":""}
+        if self.leftover_target_protected(db,day,slot,row):
+            result["blocked"]="Ziel ist fixiert, ein Ereignis oder bereits mit einer Menge/Resten verknüpft. Bitte anderes Feld wählen oder Verknüpfung bewusst lösen."
+        elif not demand:
+            result["blocked"]="Für diese Mahlzeit sind keine Portionen geplant. Bitte Essens-Teilnahme prüfen."
+        elif available<=0 or kind=="portion" and lot["planned"]:
+            result["blocked"]="Keine freien, tatsächlich zubereiteten Reste verfügbar."
+        if result["blocked"]:
+            return result
+        p=self.presence(db,day)
+        away=any(eats and not p["attendance"][slot][pid] for pid,eats in p["participation"][slot].items())
+        other_cook=self.leftover_other_cooking(db,day,slot)
+        rated={r["recipe_id"] for r in db.execute("SELECT DISTINCT recipe_id FROM recipe_rating")}
+        recipes=(db.execute("SELECT * FROM recipe WHERE id=?",(lot["recipe_id"],)) if kind=="portion"
+                 else db.execute("SELECT * FROM recipe WHERE archived=0 ORDER BY name COLLATE NOCASE"))
+        for raw in recipes:
+            r=self.recipe_dict(raw)
+            rid=r["id"]
+            if r["effective_meal_type"]=="prep" or not recipe_fits_slot(r,slot):
+                continue
+            if kind=="ingredient" and (pool=="rated" and rid not in rated or not season_weight(r,parse_date(day).month)):
+                continue
+            if kind=="ingredient" and slot=="breakfast":
+                weekend=parse_date(day).weekday()>=5
+                if r["effective_breakfast_rule"]==("weekday" if weekend else "weekend"):
+                    continue
+            full_prepared=kind=="portion" and available>=demand
+            portable=r["effective_meal_type"]=="to_go" or (full_prepared and r["details"].get("portable_leftovers",False))
+            if away and not portable:
+                continue
+            if other_cook and not full_prepared and r["effective_meal_type"]=="cook":
+                continue
+            common={"recipe_id":rid,"name":r["name"],"rated":rid in rated,"meal_type":r["effective_meal_type"],"current":rid in row["recipe_ids"]}
+            if kind=="portion":
+                result["choices"].append({**common,"use":min(available,demand),"additional":max(0,demand-available)})
+                continue
+            for index,ing in enumerate(r["ingredients"]):
+                match=self.leftover_match(db,lot["name"],ing["name"])
+                if not match:
+                    continue
+                need=ing["amount"]*demand/r["servings"] if ing["amount"] is not None else None
+                lu,lf=base_unit(lot["unit"])
+                ru,rf=base_unit(ing["unit"])
+                # Only propose a numeric deduction when ingredient preparation is
+                # explicitly the same and units are convertible. Unknown state never
+                # implies a 1:1 conversion, even if both quantities are in grams.
+                comparable=match==2 and self.explicit_ingredient_state(ing["name"])==lot["state"] and lu==ru
+                use=min(available,need*rf/lf) if comparable and need is not None else available
+                covered=min(need,use*lf/rf) if comparable and need is not None else 0
+                result["choices"].append({**common,"ingredient_index":index,"ingredient":ing["name"],"recipe_unit":ing["unit"],
+                    "required":need,"match":match,"comparable":comparable,"ratio":lf/rf if comparable else None,"suggested_use":round(use,6),"suggested_cover":round(covered,6)})
+        result["choices"].sort(key=lambda c:(not c["current"],not c.get("comparable",False),-c.get("match",0),not c["rated"],c["name"].casefold()))
+        return result
+
+    def leftover_action(self,db,data):
+        op=data.get("operation")
+        if op=="register":
+            kind=data.get("kind")
+            ready=parse_date(data["source_day"]).isoformat()
+            if ready>self.today().isoformat():
+                raise ValueError("Nur tatsächlich übrig gebliebene Mengen erfassen; die Herkunft liegt in der Zukunft.")
+            slot=data.get("source_slot") or None
+            if slot is not None and slot not in MEALS:
+                raise ValueError("Ungültige Ursprungsmahlzeit.")
+            best=parse_date(data["best_before"]).isoformat() if data.get("best_before") else None
+            if best and best<ready:
+                raise ValueError("Lagerdatum darf nicht vor der Erfassung liegen.")
+            location=data.get("location","fridge")
+            if location not in LOCATIONS:
+                raise ValueError("Ungültiger Lagerort.")
+            note=clean(data.get("note",""),250)
+            lid=uuid.uuid4().hex
+            if kind=="portion":
+                if not slot:
+                    raise ValueError("Ursprungsmahlzeit für fertiges Gericht auswählen.")
+                meal=self.read_meals(db,ready,ready).get((ready,slot),self.empty_meal())
+                rid=self.require_recipe(db,data["recipe_id"])
+                if meal["kind"]!="meal" or rid not in meal["recipe_ids"]:
+                    raise ValueError("Rezept gehört nicht zur Ursprungsmahlzeit.")
+                if db.execute("SELECT 1 FROM meal WHERE source_day=? AND source_slot=?",(ready,slot)).fetchone():
+                    raise ValueError("Diese Mahlzeit hat bereits geplante Resteverknüpfungen. Erst prüfen/auflösen, um Reste nicht doppelt zu erfassen.")
+                if db.execute("SELECT 1 FROM prepared_batch WHERE actual_source_day=? AND actual_source_slot=? AND recipe_id=?",(ready,slot,rid)).fetchone():
+                    raise ValueError("Für dieses Gericht wurden bereits Reste erfasst. Unter Vorräte die Menge bearbeiten.")
+                qty=integer(data["quantity"],1,1000)
+                db.execute("""INSERT INTO prepared_batch(id,recipe_id,quantity,location,ready_on,best_before,planned,note,actual_source_day,actual_source_slot)
+                              VALUES(?,?,?,?,?,?,0,?,?,?)""",(lid,rid,qty,location,ready,best,note,ready,slot))
+            elif kind=="ingredient":
+                name=clean(data["name"],120)
+                qty=amount(data["quantity"])
+                unit=clean(data["unit"],30)
+                state=data.get("state")
+                if not name or qty is None or not unit or state not in ("prepared","raw"):
+                    raise ValueError("Zutat, positive Menge, Einheit und Zustand angeben.")
+                db.execute("INSERT INTO food_leftover VALUES(?,?,?,?,?,?,?,?,?,?)",(lid,name,qty,unit,state,ready,best,location,note,slot))
+            else:
+                raise ValueError("Unbekannte Rest-Art.")
+            return "Tatsächliche Reste gespeichert. Jetzt oder später einplanen.",{"id":lid,"kind":kind}
+        if op=="plan":
+            suggestion=self.leftover_suggest(db,data)
+            if suggestion["blocked"]:
+                raise ValueError(suggestion["blocked"])
+            if "expected_target" in data and data["expected_target"]!={k:suggestion[k] for k in ("current","current_ids","demand","requires_replace")}:
+                raise ValueError("Die Zielmahlzeit hat sich seit der Suche geändert. Bitte erneut prüfen.")
+            if not boolean(data.get("confirmed",False)):
+                raise ValueError("Eignung und Lagerfähigkeit für den Zieltag ausdrücklich bestätigen.")
+            if suggestion["requires_replace"] and not boolean(data.get("replace",False)):
+                raise ValueError("Bestehende Mahlzeit nur nach ausdrücklicher Bestätigung ersetzen.")
+            kind=data["kind"]
+            rid=self.require_recipe(db,data["recipe_id"])
+            day,slot=suggestion["target_day"],suggestion["target_slot"]
+            choices=[c for c in suggestion["choices"] if c["recipe_id"]==rid and
+                        (kind=="portion" or c["ingredient_index"]==data.get("ingredient_index"))]
+            if not choices:
+                raise ValueError("Rezept passt nicht mehr zur Zielmahlzeit oder zum Rest. Vorschläge erneut laden.")
+            c=choices[0]
+            prev=self.read_meals(db,day,day).get((day,slot),self.empty_meal())
+            payload={"slot":slot,"recipe_id":rid,"note":prev["note"],"portions":prev["portions"]}
+            if kind=="portion":
+                self.save_meal(db,day,{**payload,"prepared_id":data["id"],"prepared_portions":int(c["use"])})
+                return f"{c['use']} Restportion(en) eingeplant; {c['additional']} neu zuzubereiten.",None
+            qty=amount(data["quantity"])
+            if qty is None or qty>suggestion["available"]+1e-8:
+                raise ValueError("Restmenge überschreitet den freien Bestand.")
+            lot=db.execute("SELECT * FROM food_leftover WHERE id=?",(data["id"],)).fetchone()
+            raw=db.execute("SELECT * FROM recipe WHERE id=?",(rid,)).fetchone()
+            recipe=self.recipe_dict(raw)
+            ing=recipe["ingredients"][c["ingredient_index"]]
+            cover=data.get("covered_amount")
+            if cover is None or cover==0:
+                cover=0
+            else:
+                cover=amount(cover)
+            if cover and (c["required"] is None or cover>c["required"]+1e-6):
+                raise ValueError("Anzurechnende Rezeptmenge darf den bekannten Bedarf nicht überschreiten.")
+            if cover and c["comparable"]:
+                _,lf=base_unit(lot["unit"]);_,rf=base_unit(ing["unit"])
+                if cover>qty*lf/rf+1e-6:
+                    raise ValueError("Anzurechnende Menge überschreitet die eingesetzte vergleichbare Restmenge.")
+            if cover and not boolean(data.get("confirm_cover",False)):
+                raise ValueError("Anrechnung in der Rezept-Einheit bestätigen.")
+            self.save_meal(db,day,payload)
+            db.execute("""INSERT INTO food_leftover_use(day,slot,leftover_id,recipe_id,quantity,ingredient_index,ingredient_name,ingredient_unit,
+                ingredient_amount,recipe_servings,covered_amount,covered_portions,deduct,used) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,0)""",
+                (day,slot,data["id"],rid,qty,c["ingredient_index"],ing["name"],ing["unit"],ing["amount"],
+                 recipe["servings"],cover,suggestion["demand"],int(bool(cover))))
+            return "Zutatenrest reserviert und Mahlzeit eingeplant. Bestätigte Anrechnung reduziert den Einkaufsbedarf.",None
+        if op in ("release","consume","undo"):
+            day=parse_date(data["day"]).isoformat()
+            slot=data["slot"]
+            row=db.execute("SELECT * FROM food_leftover_use WHERE day=? AND slot=?",(day,slot)).fetchone()
+            if not row:
+                raise ValueError("Restreservierung nicht gefunden.")
+            if op=="release":
+                if row["used"]:
+                    raise ValueError("Gebuchte Entnahme zuerst rückgängig machen.")
+                db.execute("DELETE FROM food_leftover_use WHERE day=? AND slot=?",(day,slot))
+                return "Reservierung gelöst; Rezept und Restbestand bleiben erhalten.",None
+            lot=db.execute("SELECT * FROM food_leftover WHERE id=?",(row["leftover_id"],)).fetchone()
+            if op=="consume":
+                if row["used"] or day>self.today().isoformat() or row["quantity"]>lot["quantity"]+1e-8:
+                    raise ValueError("Entnahme noch nicht möglich oder bereits gebucht.")
+                if lot["best_before"] and lot["best_before"]<day:
+                    raise ValueError("Eingetragenes Lagerdatum überschritten; Rest zuerst prüfen.")
+                change=-row["quantity"]
+            else:
+                if not row["used"]:
+                    raise ValueError("Keine gebuchte Entnahme.")
+                change=row["quantity"]
+            db.execute("UPDATE food_leftover SET quantity=MAX(0,quantity+?) WHERE id=?",(change,lot["id"]))
+            db.execute("UPDATE food_leftover_use SET used=? WHERE day=? AND slot=?",(op=="consume",day,slot))
+            return ("Restverbrauch gebucht." if op=="consume" else "Restverbrauch zurückgebucht."),None
+        if op=="discard":
+            lid=clean(data["id"],64)
+            if not db.execute("SELECT 1 FROM food_leftover WHERE id=?",(lid,)).fetchone():
+                raise ValueError("Rest nicht gefunden.")
+            free=self.food_available(db,lid)
+            db.execute("UPDATE food_leftover SET quantity=MAX(0,quantity-?) WHERE id=?",(free,lid))
+            if not db.execute("SELECT 1 FROM food_leftover_use WHERE leftover_id=?",(lid,)).fetchone():
+                db.execute("DELETE FROM food_leftover WHERE id=?",(lid,))
+            return "Freier Restbestand entfernt; Reservierungen bleiben erhalten.",None
+        raise ValueError("Unbekannte Resteverwaltungsaktion.")
 
     def consume_pantry(self,db,data):
         key=clean(data["key"],250)
@@ -2021,6 +2351,7 @@ class MealStore:
                     else:
                         row["source_offset"]=src
                 row.pop("source_day",None)
+                row.pop("food_leftover",None)
                 content.append(row)
             if not content:
                 raise ValueError("Woche ist leer.")

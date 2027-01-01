@@ -73,7 +73,7 @@ class TestStore(unittest.TestCase):
         status = self.call("diagnostics", {"check":True})
         self.assertEqual(status["status"], "ok")
         self.assertEqual(status["integrity"], "ok")
-        self.assertEqual(status["schema"], "7")
+        self.assertEqual(status["schema"], "8")
         self.assertEqual(status["sizes"]["database"], path.stat().st_size)
         self.assertEqual(next(x for x in status["tables"] if x["name"]=="recipe")["rows"], len(self.call()["recipes"]))
         self.assertTrue(any("Rezept-Export" in e["message"] for e in status["logs"]))
@@ -420,7 +420,7 @@ class TestStore(unittest.TestCase):
         self.assertFalse(out["days"][0]["attendance"]["lunch"]["a"])
         self.assertTrue(out["days"][0]["attendance"]["dinner"]["a"])
         with self.store.connect() as db:
-            self.assertEqual(db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0],"7")
+            self.assertEqual(db.execute("SELECT value FROM meta WHERE key='schema'").fetchone()[0],"8")
 
     def test_move_swap_and_lock(self):
         data = self.call("meal",{"day":self.week,"slot":"dinner","new_name":"A"})

@@ -1,7 +1,7 @@
 """Integration identity and file locations."""
 
 DOMAIN = "essensplanung"
-VERSION = "1.2.1"
+VERSION = "1.2.2"
 DATABASE_FILE = "essensplanung.sqlite3"
 PANEL_COMPONENT = "essensplanung-panel"
 PANEL_PATH = "essensplanung"

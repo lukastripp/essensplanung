@@ -1,5 +1,13 @@
 # Änderungen
 
+## 1.2.2 – Tatsächliche Reste und anteilige Zutatenverwertung (Stable)
+
+- Direkter Reste-Dialog in Wochen- und Tagesansicht, fertige Rezeptportionen oder einzelne rohe/zubereitete Zutaten.
+- Zielmahlzeit auch über Kalenderwochen hinweg, Vorschläge aus Favoriten oder allen Rezepten; bisherige Mahlzeit explizit bestätigen. Geschützte Einträge und Kochregeln bleiben berücksichtigt.
+- Reservieren, anteiligen bestätigten Rezeptbedarf abziehen (250 g von 400 g = 150 g), Verbrauch und Rückbuchung. Keine automatische Roh/Gar-Umrechnung.
+- Zutatenreste als eigener Vorratsbereich, bestehende vorbereitete Portionen direkt einplanbar. Additive SQLite-Migration auf Schema 8.
+- WebSocket-Freigaben für zuvor fehlende Vorratsbuchungen korrigiert, Anleitung und echte Demo-Screenshots ergänzt.
+
 ## 1.2.1 – Favoriten & Rezeptliste (Stable)
 
 - Jede persönliche Sternebewertung (1–5) kennzeichnet einen gemeinsamen Favoriten; Filter für bewertet/unbewertet und strikter Favoriten-Würfelmodus, einschließlich automatischer Reste und Chargen.

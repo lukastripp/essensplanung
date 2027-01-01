@@ -1,13 +1,14 @@
-# Essensplanung 1.2.1 – Stable
+# Essensplanung 1.2.2 – Stable
 
-## Favoriten und übersichtliches Rezeptbuch
+## Tatsächliche Reste einfach weiterverwenden
 
-- **Bewertungen werden Favoriten:** Jede Bewertung mit 1–5 Sternen von mindestens einer Person genügt. Die letzte Bewertung zu entfernen hebt den Favoritenstatus auf.
-- **Woche würfeln:** Alle planbaren Rezepte oder ausschließlich bewertete Favoriten auswählen. Keine automatische Rückkehr zu unbewerteten Mahlzeiten; Saison, Anwesenheit, Kochlimit, Frühstücksregeln und fixierte Einträge bleiben unverändert. Automatische Reste und Chargen werden ebenfalls gefiltert. Bewusst festgelegte Wiederholungen und verknüpfte Beilagen dürfen unbewertet sein.
-- **Rezeptübersicht:** Kachel-/Listenansicht, kombinierbare Favoriten- und Datumsfilter, Sortierung nach Bewertung/Hinzufügedatum sowie direkte Bewertungs- und Rezeptaktionen.
-- **Hinzugefügt am:** Neue Rezepte und Importe speichern den Zeitpunkt der erstmaligen Aufnahme in die lokale Datenbank. Bei Updates bleibt das Datum erhalten; für vor 1.2.1 hinzugefügte Rezepte ist es unbekannt.
-- **Anleitung:** Neue Schritte und aktualisierte Screenshots, inklusive Rezeptliste und Favoritenansicht.
+- **Reste übrig** direkt in Wochen- und Tagesansicht: fertige Portionen oder einzelne Zutaten mit Gramm, Milliliter oder Stück erfassen.
+- **Vorschläge für den Folgetag:** passende Rezepte aus Favoriten oder allen Rezepten suchen, vorhandene Mahlzeit bewusst anpassen – auch über den Wochenwechsel. Saison, Teilnahme, Kochlimit und geschützte Mahlzeiten bleiben berücksichtigt.
+- **Teilmengen:** Beispiel 250 g gekochter Reis vorhanden, 400 g ausdrücklich gekochter Reis benötigt → 150 g zusätzlich zuzubereiten. Keine automatische Roh/Gar-Umrechnung; bei abweichender Form bestätigt ihr die passende Anrechnung selbst.
+- **Fertige Gerichte:** echte Restportionen reservieren, fehlende Portionen frisch zubereiten; keine doppelte Einkaufsliste.
+- **Vorräte:** Restbestand, freie/reservierte Mengen, tatsächliche Verbrauchsbuchung, Rückbuchung und Auflösen. Momentan ein Zutatenrest pro Zielmahlzeit.
+- **Anleitung:** neuer eigener Abschnitt mit Schritt-für-Schritt-Beispielen und Original-Screenshots. Fehlende WebSocket-Freigaben der bestehenden Chargen-/Vorratsbuchung korrigiert.
 
-**Upgrade:** Backup inklusive SQLite erstellen, HACS aktualisieren, Home Assistant neu starten und Dashboard neu laden. Additive Migration auf Schema 7; bestehende Rezepte, Bewertungen, Fotos, Wochenpläne und Vorräte bleiben erhalten. Keine YAML-Pflege.
+**Upgrade:** Backup inklusive SQLite erstellen, HACS aktualisieren, Home Assistant neu starten und das Dashboard neu laden. Additive Migration auf Schema 8; bestehende Rezepte, Bewertungen, Pläne und Vorräte bleiben erhalten. Keine YAML-Pflege.
 
-[Anleitung, Algorithmus und Beispiele](https://github.com/lukastripp/essensplanung/blob/main/docs/HOWTO.md)
+[Anleitung zur Resteverwertung](https://github.com/lukastripp/essensplanung/blob/main/docs/HOWTO.md#20-tats%C3%A4chliche-reste-einfach-weiterverwenden)

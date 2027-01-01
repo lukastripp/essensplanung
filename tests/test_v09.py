@@ -48,7 +48,7 @@ class Test09(unittest.TestCase):
         self.assertEqual(self.item(res,"mehl")["status"],"done")
         self.assertEqual(r["season_mode"],"only")
         self.assertTrue(r["has_photo"])
-        self.assertEqual(old.diagnostics()["schema"],"7")
+        self.assertEqual(old.diagnostics()["schema"],"8")
         old.initialize()
         self.assertFalse(old.request("get",self.week,{})["days"][0]["attendance"]["lunch"]["b"])
     def test_packed_independent_of_presence(self):
