@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.2.2 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
+Stand 1.2.3 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -28,6 +28,7 @@ Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anlei
 - [18. Einkaufsoptimierung und Verbrauchsbuchung](#18-einkaufsoptimierung-und-vorratsbuchung)
 - [19. Update von 1.1.1](#19-update-von-111)
 - [20. Tatsächliche Reste einfach weiterverwenden](#20-tatsächliche-reste-einfach-weiterverwenden)
+- [21. Favoriten und Vorräte direkt im Wochenplan](#21-favoriten-und-vorräte-direkt-im-wochenplan)
 
 ---
 
@@ -263,7 +264,7 @@ Die Integration fügt native Entitäten automatisch hinzu.
 ## 19. Update von 1.1.1
 
 1. Backup erstellen (inkl. `essensplanung.sqlite3`).
-2. Version 1.2.2 über HACS herunterladen und HA neu starten. SQLite wird in einer Transaktion additiv auf Schema 8 migriert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
+2. Version 1.2.3 über HACS herunterladen und HA neu starten. Bei einem Upgrade von älteren Versionen wird SQLite additiv auf Schema 8 migriert; ab 1.2.2 bleibt das Schema unverändert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
 3. Dashboard neu laden. Neue Ernährungsprofile, Zeitbudgets, Vorratsnutzung und automatische Mehrportionen sind optional; es werden keine bestehenden Pläne automatisch neu gewürfelt.
 4. Einstellungen und Rezepte bei Bedarf pflegen. Die JSON-Importstruktur bleibt kompatibel, einschließlich großer Sammlungen mit Bildern aus 1.1.1.
 
@@ -321,3 +322,31 @@ Wenn ein Rezept lediglich „Reis“ oder „Trockenreis“ nennt, ist keine aut
 - Eine Restreservierung ist wochenübergreifend und schützt den Ziel-Eintrag beim Würfeln. Die Mengen werden beim tatsächlichen Verbrauch aus dem Bestand gebucht, nicht beim Planen. Jede Zielmahlzeit kann gegenwärtig einen Zutatenrest verwerten.
 - Manuell festgelegte Lagerdaten begrenzen die Vorschläge; fehlende Daten bedeuten nicht unbegrenzte Haltbarkeit. Die App prüft keine tatsächliche Lagerfähigkeit, Qualität oder Garzustände.
 - Ist noch keine passende Mahlzeit gewählt, steht **Später einplanen** zur Verfügung. Die Reste bleiben im Vorräte-Tab, bis du sie einplanst, eine freie Menge entfernst oder den Verbrauch buchst.
+
+## 21. Favoriten und Vorräte direkt im Wochenplan
+
+### Rezeptbestand filtern
+
+Unterhalb des Wochenplans im Abschnitt **Aus dem Rezeptbestand planen** neben dem Rezeptbuch-Link wählen:
+
+- **Alle Rezepte:** alle nicht archivierten Rezepte gemäß den bestehenden Kategorien.
+- **Favoriten:** mindestens eine persönliche Bewertung mit 1–5 Sternen; eine einzelne bewertende Person genügt.
+- **Ohne Bewertung:** nur Rezepte ohne persönliche Bewertung.
+
+Alle Kategorien werden gemeinsam gefiltert, inklusive Vorbereitung/Backen. Das Rezeptbuch sowie der Favoritenmodus beim Würfeln bleiben unabhängig davon. Die Filterauswahl wird im jeweiligen Browser gespeichert; bei gesperrtem Browserspeicher gilt sie während der aktuellen Sitzung. Rezepte wie bisher ziehen bzw. antippen, Vorbereitungsrezepte über Tagesnotizen planen.
+
+![Favoritenfilter im Wochenplan](preview/wochenplan-rezeptfilter.png)
+
+### Fertige Pizza oder Zutaten aus dem Vorrat einplanen
+
+1. Sonntag nach dem Essen **Reste übrig → Fertiges Gericht** wählen, z. B. zwei Pizzaportionen erfassen und **Später einplanen**. Das Lagerdatum nach eigener Prüfung eintragen.
+2. Zur nächsten Woche wechseln. **Aus dem Vorrat planen** zeigt die freien tatsächlichen Restportionen und Zutatenreste, deren eingetragene Daten in die gewählte Woche passen.
+3. Die Pizza auf die gewünschte Mahlzeit ziehen (Zieltag und Mahlzeit werden vorausgewählt) oder auf dem Handy antippen und im Dialog den Termin wählen.
+4. **Zielmahlzeit prüfen** und nach Kontrolle **Rest & Mahlzeit einplanen**. Bei Zutaten zunächst **Passende Rezepte suchen** und die Mengen prüfen. Fixierte oder bereits verknüpfte Einträge bleiben geschützt.
+5. Sind beide benötigten Portionen aus dem Vorrat gedeckt, entstehen für diese Pizza keine neuen Einkaufszutaten. Für teilweise gedeckten Bedarf bleiben die fehlenden Mengen auf der Einkaufsliste. Erst bei tatsächlicher Verwendung **Entnahme bestätigen** bzw. **Verbrauch bestätigen**.
+
+![Freie tatsächliche Vorräte im Wochenplan](preview/wochenplan-vorrat.png)
+
+![Ziel nach Drag-and-drop vorausgewählt und geprüft](preview/wochenplan-vorrat-dialog.png)
+
+Nur freie, bereits vorhandene Restbestände werden angeboten; geplante Chargen, vollständig reservierte Mengen und Bestände außerhalb des gewählten Zeitraums bleiben in **Vorräte** verwaltbar. Vorbereitungsrezepte wie Brot bleiben über den Mahlzeiteneditor verknüpfbar. Das Dashboard bestimmt keine tatsächliche Haltbarkeit; das eingetragene Lagerdatum ist nur eine Planungshilfe.

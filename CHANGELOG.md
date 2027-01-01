@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.3 – Favoriten und Vorräte direkt im Wochenplan (Stable)
+
+- Rezeptbestand unter der Wochenübersicht mit eigenständigem Filter (alle, bewertet, unbewertet); Browser merkt Auswahl. Alle Kategorien einschließlich Vorbereitung bleiben vorhanden.
+- Neuer Bereich Aus dem Vorrat planen: freie, tatsächlich vorhandene Gerichte und Zutatenreste mit Mengen und Lagerdaten für die gewählte Woche.
+- Antippen oder Drag-and-drop auf eine Mahlzeit öffnet die bewährte Zielprüfung und Reservierung. Keine automatische Entnahme oder Überschreibung; keine Änderung am Würfelalgorithmus.
+- Anleitung, Vorschau und Regressionstests ergänzt. SQLite-Schema 8 unverändert.
+
 ## 1.2.2 – Tatsächliche Reste und anteilige Zutatenverwertung (Stable)
 
 - Direkter Reste-Dialog in Wochen- und Tagesansicht, fertige Rezeptportionen oder einzelne rohe/zubereitete Zutaten.

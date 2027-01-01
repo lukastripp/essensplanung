@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.2.3 – Direkt im Wochenplan:** Rezeptbestand nach allen, bewerteten Favoriten oder unbewerteten Rezepten filtern. Freie fertige Gerichte und Zutatenreste aus dem Vorrat direkt in Mahlzeiten ziehen oder antippen, sicher prüfen und reservieren. Keine neue Datenbankmigration.
+
 **Version 1.2.2 – Resteverwertung:** Direkt an der Mahlzeit tatsächliche Restportionen oder Zutatenmengen erfassen, passende Rezepte für einen Folgetag aus Favoriten oder allen Rezepten suchen und den Wochenplan nach Bestätigung umplanen. Vergleichbare Mengen werden anteilig verrechnet; keine automatische Umrechnung zwischen rohen und gegarten Mengen. SQLite-Schema 8.
 
 **Version 1.2.1 – Favoriten & Rezeptliste:** Jede vorhandene persönliche Bewertung (1–5 Sterne) macht ein Rezept zum gemeinsamen Favoriten. Beim Würfeln kann ausschließlich dieser Bestand gewählt werden. Kachel-/Listenansicht, kombinierbare Filter und Sortierung nach Bewertung bzw. Hinzufügedatum. Neue Rezepte erhalten einen lokalen Erstellungszeitstempel; alte ohne Datum bleiben als unbekannt gekennzeichnet. Automatisches Upgrade auf SQLite-Schema 7.
@@ -36,6 +38,7 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 | [Personen & Einstellungen](docs/preview/einstellungen.png) · [Zeitbudgets](docs/preview/planungsregeln.png) | Freiwillige Richtwerte, Mitnehmen, Zeitbudgets und Planungseinstellungen. |
 | [Woche würfeln](docs/preview/wuerfeln.png) | Planungsprofile, Wiederholungsabstand, Vorkochen, Vorratsnutzung und frische Zutaten. |
 | [Rezeptbuch](docs/preview/rezepte.png) · [Liste](docs/preview/rezepte-liste.png) · [Favoriten](docs/preview/rezepte-favoriten.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, kombinierte Filter, Bewertung, Hinzufügedatum, Statistik und Rezeptdetails. |
+| [Rezeptfilter im Wochenplan](docs/preview/wochenplan-rezeptfilter.png) · [Vorrat direkt planen](docs/preview/wochenplan-vorrat.png) · [Zielprüfung](docs/preview/wochenplan-vorrat-dialog.png) | Favoriten filtern, verfügbare Reste sehen und mit Drag-and-drop reservieren. |
 | [Meal-Prep](docs/preview/mealprep.png) | Kochmengen, Reste und Reservierung vorbereiteter Portionen. |
 | [Reste erfassen](docs/preview/reste-erfassen.png) · [Teilmengen](docs/preview/reste-teilmenge.png) · [Wochenplan](docs/preview/reste-wochenplan.png) · [Restbestand](docs/preview/reste-vorrat.png) | Tatsächliche Zutatenreste erfassen, Vorschläge wählen und die Restmenge für den Folgetag reservieren. |
 | [Vorräte](docs/preview/vorraete.png) · [Charge](docs/preview/charge.png) | Grundvorräte/Mengen und vorbereitete Portionen mit Lagerort und Reservierungen. |

@@ -1,4 +1,4 @@
-/* Essensplanung v1.2.2 — full-page Home Assistant custom panel. */
+/* Essensplanung v1.2.3 — full-page Home Assistant custom panel. */
 (() => {
   const TAG = 'essensplanung-panel';
   if (customElements.get(TAG)) return;
@@ -184,6 +184,17 @@
     "tab": "week"
   },
   {
+    "title": "Direkt im Wochenplan: Favoriten und Vorräte",
+    "intro": "Unter dem Wochenplan mit dem bevorzugten Rezeptbestand und vorhandenen Resten arbeiten.",
+    "steps": [
+      "Neben Rezeptbuch im Bereich Aus dem Rezeptbestand planen Alle Rezepte, Favoriten oder Ohne Bewertung wählen. Favorit bedeutet mindestens eine persönliche Bewertung von 1–5 Sternen. Der Filter gilt für sämtliche Kategorien, wird in diesem Browser gemerkt und beeinflusst den Würfelmodus oder das Rezeptbuch nicht.",
+      "Aus dem Vorrat planen zeigt freie, tatsächlich vorhandene fertige Gerichte und Zutatenreste, deren eingetragene Daten in die gewählte Woche passen. Vollständig reservierte, nur geplante oder nicht in dieser Woche verfügbare Bestände bleiben in der Vorräte-Verwaltung. Vorbereitungsrezepte wie Brot weiterhin über den Mahlzeiteneditor verknüpfen.",
+      "Beispiel: Zwei übrige Pizzaportionen am Sonntag über Reste übrig erfassen und Später einplanen wählen. In die nächste Woche wechseln und die Pizza direkt aus dem Vorrat auf das gewünschte Abendessen ziehen oder antippen. Bei Drag-and-drop ist die Zielmahlzeit vorausgewählt.",
+      "Zielmahlzeit prüfen, Eignung bestätigen, bei Zutaten ein passendes Rezept auswählen und Rest & Mahlzeit einplanen. Nur freie Mengen werden reserviert, fixierte Mahlzeiten nicht überschrieben; keine automatische Haltbarkeitsbestimmung. Entnahme bzw. Verbrauch erst bei tatsächlicher Verwendung bestätigen."
+    ],
+    "tab": "week"
+  },
+  {
     "title": "Gefrierschrank, Brot und vorbereitete Portionen",
     "intro": "Portionen reservieren, nicht automatisch als gegessen abbuchen. Eine Charge kann über Wochen verteilt werden.",
     "steps": [
@@ -300,11 +311,12 @@
    .today-page,.pantry-page{max-width:1000px}.today-meal{border:1px solid var(--ep-border);border-radius:13px;background:var(--ep-card);padding:16px;margin:12px 0}.today-meal .row{margin-top:8px}.cook-step{background:var(--ep-soft);padding:16px;border-radius:10px;font-size:18px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;min-height:110px}.cook-check{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ep-border)}.cook-check.done{text-decoration:line-through;color:var(--secondary-text-color)}.timer-row{border-bottom:1px solid var(--ep-border);padding:10px 0}.timer-clock{font-variant-numeric:tabular-nums;font-weight:700;color:var(--ep-accent)}.recipe-info{display:flex;gap:6px;flex-wrap:wrap}.list-card{border:1px solid var(--ep-border);border-radius:10px;background:var(--ep-card);margin:9px 0;padding:12px}.source-list{font-size:11px;color:var(--secondary-text-color);margin:4px 0;overflow-wrap:anywhere}.packed-indicator{font-size:11px;color:var(--ep-accent);margin-bottom:3px}.shop-item{align-items:flex-start}.shop-item .shop-name{min-width:160px}.shop-actions{display:flex;flex-wrap:wrap;gap:5px}.formfield input[type=checkbox]{width:auto}.timer-form{margin:12px 0;padding:12px;border:1px solid var(--ep-border);border-radius:10px}.cook-dialog{width:min(780px,calc(100vw - 24px))}.shop-name small{display:block}.week-table .mealbox.off{opacity:.7}.header-actions{display:flex;gap:6px;flex-wrap:wrap}@media(max-width:600px){.today-meal{padding:12px}.shop-item .qty{margin-left:0}.shop-actions{width:100%}.shop-item .shop-name{flex:1}.dialog{padding:14px}.formgrid{grid-template-columns:1fr}.cook-step{font-size:17px}}
     .leftover-quick{font-size:11px;padding:3px 6px;min-height:24px;color:var(--ep-accent);align-self:flex-start;border-radius:6px}.leftover-quick ha-icon{--mdc-icon-size:14px}.leftover-badge{display:flex;flex-direction:column;gap:4px;padding:5px 7px;background:var(--ep-soft);border-radius:7px;color:var(--ep-accent);font-size:12px}.leftover-badge small{color:var(--secondary-text-color);font-size:11px}.leftover-choices button{width:100%;display:flex;flex-direction:column;align-items:flex-start;text-align:left;margin-bottom:4px}.leftover-choices small{opacity:.9}.leftover-choices .primary small{color:inherit}
     .recipe-view-toggle{display:inline-flex;gap:4px;flex-shrink:0}.recipe-view-toggle button{padding:8px 10px}.recipe-list-scroll{overflow:auto;max-height:70vh;background:var(--ep-card);border:1px solid var(--ep-border);border-radius:12px}.recipe-list{width:100%;border-collapse:separate;border-spacing:0;text-align:left;min-width:790px;font-size:13px}.recipe-list th,.recipe-list td{padding:9px 12px;border-bottom:1px solid var(--ep-border);vertical-align:middle}.recipe-list th{position:sticky;top:0;background:var(--ep-soft);z-index:1;white-space:nowrap;font-size:12px}.recipe-list tr:last-child td{border-bottom:0}.recipe-list tbody tr:hover{background:var(--ep-soft)}.recipe-list .titlebtn{text-align:left;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start}.recipe-list td:nth-child(4),.recipe-list td:nth-child(5){white-space:nowrap}.recipe-list-actions{display:flex;gap:3px;white-space:nowrap}.recipe-list-actions button{padding:6px;min-width:30px}
+    .bank-heading{flex-wrap:wrap;gap:8px}.bank-heading h2{margin:0}.bank-filter{display:flex;align-items:center;gap:8px;color:var(--secondary-text-color);font-size:13px}.bank-filter select{width:auto;min-width:145px}.stock-bank{margin:18px 0}.stock-bank-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px}.stock-bank-card{display:flex;align-items:center;gap:10px;text-align:left;white-space:normal;min-width:0;background:var(--ep-card);padding:12px;border:1px solid var(--ep-border);border-radius:10px;cursor:grab}.stock-bank-card:hover{border-color:var(--ep-accent)}.stock-card-icon{color:var(--ep-accent);flex:none}.stock-card-body{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;overflow-wrap:anywhere}.stock-card-body small{color:var(--secondary-text-color);font-size:11px}.stock-card-drag{color:var(--secondary-text-color);flex:none}.stock-bank-grid .emptytext{grid-column:1/-1;margin:4px 0}.stock-bank-card:active{cursor:grabbing}@media(max-width:600px){.bank-heading h2{flex-basis:100%}.bank-heading .grow{display:none}.bank-filter{flex:1}.stock-bank-grid{grid-template-columns:1fr}}
     .help-page{max-width:1020px;margin:0 auto}.help-intro{padding:22px;border:1px solid var(--ep-border);border-radius:14px;background:var(--ep-card);margin-bottom:16px}.help-intro h2{margin:0 0 8px;font-size:23px}.help-intro p{line-height:1.55;margin:0 0 14px;color:var(--secondary-text-color)}.help-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.help-actions a{color:var(--primary-text-color);font-weight:600;text-decoration:underline;text-underline-offset:3px}.help-sections{display:grid;gap:10px}.help-section{background:var(--ep-card);border:1px solid var(--ep-border);border-radius:12px;padding:0 16px 14px}.help-section:not([open]){padding-bottom:0}.help-section summary{cursor:pointer;list-style:none;padding:17px 0;display:flex;justify-content:space-between;align-items:center;gap:12px;font-weight:650;font-size:15px}.help-section summary::-webkit-details-marker{display:none}.help-section[open] summary{border-bottom:1px solid var(--ep-border)}.help-section[open] summary ha-icon{transform:rotate(180deg)}.help-lead{font-weight:600;margin:14px 0 10px}.help-section ol{padding-left:22px;margin-top:8px;line-height:1.6}.help-section li{padding-left:4px;margin:8px 0;overflow-wrap:anywhere}.help-section .small{margin-top:5px}@media(max-width:600px){.help-intro{padding:16px}.help-intro h2{font-size:20px}.help-section{padding-inline:13px}}
 `;
   class EssensplanungPanel extends HTMLElement {
     constructor(){
-      super();this.attachShadow({mode:'open'}); this.week=monday();this.tab='week';this.data=null;this.busy=false;this.checked=new Set();this.pick=null;this.search='';this.category='all';this.favoriteFilter='all';this.recipePool='all';this.recipeView='cards';this.addedFilter='all';this.showArchived=false;this._editor=null;this.diagnostics=null;this.integrityCheck=null;this.attendancePreview=null;this.shopFilter='all';this.shopSort='category';this.notifyDevices=[];this.recipeLabel='all';this.mealTypeFilter='all';this.selectedDay=dstr(new Date());
+      super();this.attachShadow({mode:'open'}); this.week=monday();this.tab='week';this.data=null;this.busy=false;this.checked=new Set();this.pick=null;this.search='';this.category='all';this.favoriteFilter='all';this.bankFilter='all';try{const saved=window.localStorage.getItem('essensplanung.week.recipeFilter');if(['all','rated','unrated'].includes(saved))this.bankFilter=saved;}catch{}this.recipePool='all';this.recipeView='cards';this.addedFilter='all';this.showArchived=false;this._editor=null;this.diagnostics=null;this.integrityCheck=null;this.attendancePreview=null;this.shopFilter='all';this.shopSort='category';this.notifyDevices=[];this.recipeLabel='all';this.mealTypeFilter='all';this.selectedDay=dstr(new Date());
       this.shadowRoot.addEventListener('click',e=>this.click(e));
       this.shadowRoot.addEventListener('submit',e=>this.submit(e));
       this.shadowRoot.addEventListener('input',e=>this.input(e));
@@ -384,7 +396,7 @@
         <nav class="tabs">${[['week','mdi:calendar-week','Wochenplan'],['today-view','mdi:calendar-today','Tagesansicht'],['recipes','mdi:book-open-page-variant-outline','Rezepte'],['shopping','mdi:cart-outline','Einkaufsliste'],['pantry','mdi:package-variant-closed','Vorräte'],['attendance','mdi:calendar-account-outline','Anwesenheit'],['help','mdi:book-open-variant','Anleitung'],['diagnostics','mdi:database-check-outline','Diagnose']].map(([key,i,label])=>`<button data-act="tab" data-key="${key}" class="${this.tab===key?'active':''}">${icon(i)} ${label}</button>`).join('')}</nav>
         <div class="statusline ${this.isError?'error':''}" role="status">${esc(this.message||'')}</div>
         ${this.tab==='help'?this.renderHelp():this.tab==='diagnostics'?this.renderDiagnostics():d?this.tab==='week'?this.renderWeek():this.tab==='today-view'?this.renderToday():this.tab==='pantry'?this.renderPantry():this.tab==='recipes'?this.renderRecipes():this.tab==='attendance'?this.renderAttendance():this.renderShopping():`<div class="loading">${this.message?'Noch keine Verbindung zur Integration.':'Wochenplan wird geladen …'} <button data-act="refresh">Erneut versuchen</button></div>`}
-        <div class="footer">Lokal gespeichert · SQLite · Version 1.2.2</div></main>${this._editor?this.renderDialog():''}`;
+        <div class="footer">Lokal gespeichert · SQLite · Version 1.2.3</div></main>${this._editor?this.renderDialog():''}`;
       const scroll=root.querySelector('.scroll');if(scroll)scroll.scrollLeft=oldScroll;
       const dialog=root.querySelector('dialog');if(dialog){if(this._editor?.type==='cook')dialog.classList.add('cook-dialog');dialog.showModal();const preview=root.querySelector('#photo-preview');if(preview&&safePhoto(this._editor?.photo)){preview.src=this._editor.photo;preview.hidden=false;}dialog.addEventListener('cancel',e=>{e.preventDefault();this.close();});}
     }
@@ -400,12 +412,43 @@
         ${SLOTS.map(s=>`<tr><th><small>${icon(ICON[s])}<br>${LABEL[s]}</small></th>${d.days.map(x=>this.mealCell(x,s)).join('')}</tr>`).join('')}
         </tbody></table></div>
         ${this.renderNutrition(d.days)}
-        <div class="below"><div class="row"><h2>Aus dem Rezeptbestand planen</h2><span class="grow"></span><button class="small" data-act="tab" data-key="recipes">Rezeptbuch ${icon('mdi:chevron-right')}</button></div><p class="sub">Rezepte in Mahlzeiten ziehen oder antippen und eine Zelle auswählen. Weitere Rezepte werden ergänzt. Ganze Mahlzeiten können verschoben oder getauscht werden.</p><div class="pantry plan-recipe-bank">${[
+        ${this.renderStockBank()}
+        <div class="below"><div class="row bank-heading"><h2>Aus dem Rezeptbestand planen</h2><span class="grow"></span><label class="bank-filter">Rezepte <select id="bank-favorites" aria-label="Rezeptbestand filtern">${[['all','Alle Rezepte'],['rated','★ Favoriten'],['unrated','Ohne Bewertung']].map(([value,label])=>`<option value="${value}" ${this.bankFilter===value?'selected':''}>${label}</option>`).join('')}</select></label><button class="small" data-act="tab" data-key="recipes">Rezeptbuch ${icon('mdi:chevron-right')}</button></div><p class="sub">Rezepte in Mahlzeiten ziehen oder antippen und eine Zelle auswählen. Weitere Rezepte werden ergänzt. Ganze Mahlzeiten können verschoben oder getauscht werden.</p><div class="pantry plan-recipe-bank">${[
           {title:'Frühstück',icon:ICON.breakfast,filter:r=>r.categories.includes('breakfast')&&mealType(r)!=='prep'},
           {title:'To-go / schnell',icon:MEAL_TYPE_ICON.to_go,filter:r=>mealFits(r,'lunch')&&['quick','to_go'].includes(mealType(r))},
           {title:'Kochmahlzeit',icon:MEAL_TYPE_ICON.cook,filter:r=>mealFits(r,'lunch')&&mealType(r)==='cook'},
           {title:'Vorbereitung / Backen',icon:MEAL_TYPE_ICON.prep,prep:true,filter:r=>mealType(r)==='prep'}
-        ].map(g=>`<section class="recipe-col"><h3>${icon(g.icon)} ${g.title}</h3>${g.prep?'<small>Über die Tagesnotiz einplanen.</small>':''}<div class="chips">${d.recipes.filter(r=>!r.archived&&g.filter(r)).map(r=>g.prep?`<button class="chip" data-act="detail" data-rid="${r.id}">${icon('mdi:book-open-variant')} ${esc(r.name)}</button>`:`<button draggable="true" class="chip ${this.pick===r.id?'selected':''}" data-act="pick" data-rid="${r.id}" title="Ziehen oder antippen">${icon('mdi:drag')} ${esc(r.name)}</button>`).join('')||'<span class="emptytext">Noch keine Gerichte.</span>'}</div></section>`).join('')}</div></div>`;
+        ].map(g=>`<section class="recipe-col"><h3>${icon(g.icon)} ${g.title}</h3>${g.prep?'<small>Über die Tagesnotiz einplanen.</small>':''}<div class="chips">${d.recipes.filter(r=>!r.archived&&g.filter(r)&&this.bankMatches(r)).map(r=>g.prep?`<button class="chip" data-act="detail" data-rid="${r.id}">${icon('mdi:book-open-variant')} ${esc(r.name)}${this.isFavorite(r)?' ★':''}</button>`:`<button draggable="true" class="chip ${this.pick===r.id?'selected':''}" data-act="pick" data-rid="${r.id}" title="Ziehen oder antippen">${icon('mdi:drag')} ${esc(r.name)}${this.isFavorite(r)?' ★':''}</button>`).join('')||'<span class="emptytext">Keine passenden Rezepte.</span>'}</div></section>`).join('')}</div></div>`;
+    }
+    bankMatches(r){return Boolean(r)&&(this.bankFilter==='all'||(this.bankFilter==='rated')===this.isFavorite(r));}
+    stockBankEntries(today=dstr(new Date())){
+      const start=this.week>today?this.week:today,end=plus(this.week,6);
+      if(start>end)return [];
+      const usable=l=>Number(l.available)>0&&l.ready_on<=end&&(!l.best_before||l.best_before>=start);
+      const portions=(this.data.prepared_batches||[]).filter(b=>!b.planned&&usable(b)&&this.recipe(b.recipe_id)&&mealType(this.recipe(b.recipe_id))!=='prep').map(b=>({kind:'portion',lot:b,name:this.recipe(b.recipe_id).name}));
+      const ingredients=(this.data.food_leftovers||[]).filter(usable).map(l=>({kind:'ingredient',lot:l,name:l.name}));
+      return [...portions,...ingredients].sort((a,b)=>(a.lot.best_before||'9999-12-31').localeCompare(b.lot.best_before||'9999-12-31')||a.name.localeCompare(b.name,'de'));
+    }
+    renderStockBank(){
+      const entries=this.stockBankEntries();
+      return `<section class="below stock-bank"><div class="row bank-heading"><h2>Aus dem Vorrat planen</h2><span class="grow"></span><button class="small" data-act="tab" data-key="pantry">Vorräte ${icon('mdi:chevron-right')}</button></div><p class="sub">Fertige Gerichte und Zutatenreste in eine Mahlzeit ziehen oder antippen. Vor der Reservierung werden Ziel, Menge und Eignung geprüft.</p><div class="stock-bank-grid">${entries.map(({kind,lot:l,name})=>`<button class="stock-bank-card" draggable="true" data-act="stock-plan" data-stock-kind="${kind}" data-stock-id="${esc(l.id)}" title="Ziehen oder antippen: ${esc(name)} einplanen"><span class="stock-card-icon">${icon(kind==='portion'?'mdi:package-variant-closed':'mdi:food-takeout-box-outline')}</span><span class="stock-card-body"><strong>${esc(name)}</strong><small>${esc(STORAGE[l.location]||'Vorrat')} · ${kind==='portion'?'Fertiges Gericht':l.state==='prepared'?'Zubereitete Zutat':'Rohe Zutat'}</small><span class="batch-label">${nfmt(l.available)} ${kind==='portion'?'Portionen':esc(l.unit)} frei${l.quantity>l.available?' · '+nfmt(l.quantity-l.available)+' reserviert':''}</span><small>Bereit ab ${fmt(l.ready_on)} · ${l.best_before?'Lagerdatum bis '+fmt(l.best_before):'Kein Lagerdatum hinterlegt'}</small></span><span class="stock-card-drag">${icon('mdi:drag')}</span></button>`).join('')||'<p class="emptytext">Keine freien, für diese Woche zeitlich verfügbaren Restbestände. Alle Bestände findest du unter Vorräte.</p>'}</div></section>`;
+    }
+    openStockPlan(kind,id,targetDay=null,targetSlot=null){
+      const entry=this.stockBankEntries().find(x=>x.kind===kind&&x.lot.id===id);
+      if(!entry){this.status('Kein freier, für diese Woche verfügbarer Restbestand. Bitte Vorräte prüfen.',true);return;}
+      const l=entry.lot,today=dstr(new Date()),start=[today,this.week,l.ready_on].sort().at(-1);
+      const sourceDay=kind==='portion'?l.actual_source_day:l.ready_on,sourceSlot=kind==='portion'?l.actual_source_slot:l.source_slot;
+      if(!targetDay){
+        targetDay=start;targetSlot='dinner';
+        if(sourceDay===targetDay&&sourceSlot==='dinner')targetDay=plus(targetDay,1);
+        if(l.best_before&&targetDay>l.best_before)targetDay=l.best_before;
+      }
+      if(targetDay<today||targetDay<l.ready_on||l.best_before&&targetDay>l.best_before||
+          sourceDay===targetDay&&sourceSlot&&SLOTS.indexOf(targetSlot)<=SLOTS.indexOf(sourceSlot)){
+        this.status('Ziel liegt außerhalb des eingetragenen Lagerzeitraums oder nicht nach der Ursprungsmahlzeit. Bitte anderen Termin wählen.',true);return;
+      }
+      this.pick=null;
+      this.openLeftoverPlan(kind,id,targetDay,targetSlot);
     }
     renderNutrition(days){
       const people=this.allPeople().filter(p=>p.active&&p.nutrition?.show);
@@ -527,11 +570,11 @@
       const ids=slot?recipeIds(this.meal(day,slot)):[];
       this.show({type:'leftover-register',day,slot,kind:ids.length?'portion':'ingredient',ids});
     }
-    openLeftoverPlan(kind,id){
+    openLeftoverPlan(kind,id,targetDay=null,targetSlot=null){
       const lot=kind==='portion'?(this.data.prepared_batches||[]).find(b=>b.id===id):(this.data.food_leftovers||[]).find(b=>b.id===id);
       if(!lot)return;
       const tomorrow=plus(lot.ready_on,1),today=dstr(new Date());
-      this.show({type:'leftover-plan',kind,id,lot,targetDay:tomorrow<today?today:tomorrow,targetSlot:'dinner',pool:this.recipePool,result:null,selected:0});
+      this.show({type:'leftover-plan',kind,id,lot,targetDay:targetDay||(tomorrow<today?today:tomorrow),targetSlot:targetSlot||'dinner',pool:this.recipePool,result:null,selected:0});
     }
     async registerLeftover(ed,f){
       const payload={operation:'register',kind:ed.kind,source_day:ed.day,source_slot:ed.slot||null,
@@ -765,6 +808,7 @@
       if(this._editor?.type==='settings'&&t.dataset.planning){this._editor.planning[t.dataset.planning]=t.checked;return;}
       if(t.dataset.personIndex!=null&&this._editor?.type==='settings'){const p=this._editor.people[Number(t.dataset.personIndex)];if(t.dataset.field?.startsWith('nutrition_')){const k=t.dataset.field.slice(10);p.nutrition??={};p.nutrition[k]=t.type==='checkbox'?t.checked:numberOrNull(t.value);return;}if(t.dataset.field==='packed_slots'){const vals=new Set(p.packed_slots||[]);t.checked?vals.add(t.value):vals.delete(t.value);p.packed_slots=[...vals];}else p[t.dataset.field]=t.dataset.field==='active'?t.checked:t.value;if(t.dataset.field==='notify')this.render();return;}
       if(t.id==='recipe-added'){this.addedFilter=t.value;this.render();return;}
+      if(t.id==='bank-favorites'){if(!['all','rated','unrated'].includes(t.value))return;this.bankFilter=t.value;try{window.localStorage.setItem('essensplanung.week.recipeFilter',t.value);}catch{}if(this.pick&&!this.bankMatches(this.recipe(this.pick)))this.pick=null;this.render();this.shadowRoot.querySelector('#bank-favorites')?.focus();return;}
       if(t.id==='recipe-favorites'){this.favoriteFilter=t.value;this.render();return;}
       if(t.id==='recipe-sort'){this.recipeSort=t.value;this.render();return;}
       if(t.id==='meal-type-filter'){this.mealTypeFilter=t.value;this.render();return;}
@@ -799,6 +843,7 @@
       else if(a==='leftover-register')this.openLeftoverRegister(day,slot);
       else if(a==='leftover-add')this.openLeftoverRegister(dstr(new Date()),null);
       else if(a==='leftover-kind'){this._editor.kind=b.dataset.kind;this.render();}
+      else if(a==='stock-plan')this.openStockPlan(b.dataset.stockKind,b.dataset.stockId);
       else if(a==='leftover-plan')this.openLeftoverPlan(b.dataset.kind,b.dataset.id);
       else if(a==='leftover-select'){this._editor.selected=Number(b.dataset.index);this.render();}
       else if(a==='leftover-discard'){if(confirm('Freie Restmenge entfernen? Reservierte Mengen bleiben erhalten.'))this.mutate('leftover',{operation:'discard',id:b.dataset.id});}
@@ -864,9 +909,9 @@
       if(!countEat(d,slot)&&!confirm('Bei dieser Mahlzeit ist niemand zu Hause. Trotzdem ein Rezept hinterlegen?'))return;
       this.mutate('meal',{day,slot,recipe_ids:[...ids,rid],kind:'meal',title:m.title||'',note:m.note,portions:m.portions,cook_portions:m.cook_portions,locked:false});
     }
-    dragStart(e){const planned=e.target.closest?.('[data-planned]');if(planned){e.dataTransfer.setData('text/plain',JSON.stringify({day:planned.dataset.day,slot:planned.dataset.slot}));e.dataTransfer.effectAllowed='move';return;}const el=e.target.closest?.('[draggable][data-rid]');if(el){e.dataTransfer.setData('text/plain',el.dataset.rid);e.dataTransfer.effectAllowed='copy';}}
+    dragStart(e){const stock=e.target.closest?.('[draggable][data-stock-id]');if(stock){e.dataTransfer.setData('text/plain',JSON.stringify({stockKind:stock.dataset.stockKind,stockId:stock.dataset.stockId}));e.dataTransfer.effectAllowed='copy';return;}const planned=e.target.closest?.('[data-planned]');if(planned){e.dataTransfer.setData('text/plain',JSON.stringify({day:planned.dataset.day,slot:planned.dataset.slot}));e.dataTransfer.effectAllowed='move';return;}const el=e.target.closest?.('[draggable][data-rid]');if(el){e.dataTransfer.setData('text/plain',el.dataset.rid);e.dataTransfer.effectAllowed='copy';}}
     dragOver(e){const el=e.target.closest?.('[data-drop],.drop-photo');if(el){e.preventDefault();el.classList.add('over');e.dataTransfer.dropEffect=e.dataTransfer.effectAllowed==='move'?'move':'copy';}}
-    drop(e){const el=e.target.closest?.('[data-drop],.drop-photo');if(!el)return;e.preventDefault();el.classList.remove('over');if(el.classList.contains('drop-photo')){if(e.dataTransfer.files[0])this.readPhoto(e.dataTransfer.files[0]);return;}if(this.busy)return;const raw=e.dataTransfer.getData('text/plain');if(raw.startsWith('{')){try{const from=JSON.parse(raw),to=el.dataset;if(from.day===to.day&&from.slot===to.slot)return;const target=this.data.days.find(x=>x.day===to.day);if(this.meal(from.day,from.slot)?.kind!=='event'&&!countEat(target,to.slot)&&!confirm('Bei dieser Mahlzeit ist niemand zu Hause. Trotzdem verschieben?'))return;this.mutate('move',{from_day:from.day,from_slot:from.slot,to_day:to.day,to_slot:to.slot});}catch{}return;}const id=Number(raw);if(Number.isInteger(id)&&id>0)this.put(id,el.dataset.day,el.dataset.slot);}
+    drop(e){const el=e.target.closest?.('[data-drop],.drop-photo');if(!el)return;e.preventDefault();el.classList.remove('over');if(el.classList.contains('drop-photo')){if(e.dataTransfer.files[0])this.readPhoto(e.dataTransfer.files[0]);return;}if(this.busy)return;const raw=e.dataTransfer.getData('text/plain');if(raw.startsWith('{')){try{const from=JSON.parse(raw),to=el.dataset;if(['portion','ingredient'].includes(from.stockKind)&&typeof from.stockId==='string'){this.openStockPlan(from.stockKind,from.stockId,to.day,to.slot);return;}if(from.day===to.day&&from.slot===to.slot)return;const target=this.data.days.find(x=>x.day===to.day);if(this.meal(from.day,from.slot)?.kind!=='event'&&!countEat(target,to.slot)&&!confirm('Bei dieser Mahlzeit ist niemand zu Hause. Trotzdem verschieben?'))return;this.mutate('move',{from_day:from.day,from_slot:from.slot,to_day:to.day,to_slot:to.slot});}catch{}return;}const id=Number(raw);if(Number.isInteger(id)&&id>0)this.put(id,el.dataset.day,el.dataset.slot);}
     async readPhoto(file){
       const ed=this._editor;if(ed?.type!=='recipe')return;
       const status=this.shadowRoot.querySelector('#photo-status');if(!file.type.startsWith('image/')||file.size>30*1024*1024){status.textContent='Bitte ein Bild bis 30 MB auswählen.';return;}

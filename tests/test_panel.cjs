@@ -16,6 +16,7 @@ class MockEvent {
   constructor(type,props){this.type=type;Object.assign(this,props);}
 }
 let download, uploadInput, downloadedBlob;
+const preferences=new Map();
 const document={
   body:{appendChild(){}},
   createElement(tag){
@@ -27,7 +28,7 @@ const document={
 const context=vm.createContext({
   HTMLElement:MockElement,Event:MockEvent,
   customElements:{get:key=>registry.get(key),define:(key,value)=>{assert(!registry.has(key));registry.set(key,value);}},
-  window:{},setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,document,Blob,
+  window:{localStorage:{getItem:key=>preferences.get(key)||null,setItem:(key,value)=>preferences.set(key,value)}},setInterval:()=>1,clearInterval:()=>{},setTimeout:()=>1,document,Blob,
   URL:{createObjectURL(blob){downloadedBlob=blob;return 'blob:test';},revokeObjectURL(){}},
   confirm:()=>true,
   FormData:class {constructor(form){this.form=form;}get(key){return this.form.values[key];}getAll(key){return this.form.values[key]||[];}has(key){return Boolean(this.form.values[key]);}}
@@ -403,4 +404,60 @@ const hass={callWS:async q=>{
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
 // Cumulative 1.2 UI contracts (browser clicks exercised in generate_preview.py).
-for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.2'])assert.ok(source.includes(needle),needle);
+for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.3'])assert.ok(source.includes(needle),needle);
+
+// 1.2.3: Independent and persistent recipe-bank filter, exact stock selection,
+// no automatic write on a tap/drop, and only free actual stock for the week.
+{
+  const panel=new Panel();
+  const today=new Date(),dateString=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  const dateOffset=n=>{const d=new Date(today);d.setDate(d.getDate()+n);return dateString(d);};
+  panel.week=dateOffset(0);
+  panel.data={...structuredClone(fakeData),days:[],recipes:[
+    {...fakeData.recipes[0],id:11,name:'Bewertete Pizza',ratings:{a:1},archived:false,categories:['dinner']},
+    {...fakeData.recipes[0],id:12,name:'Unbewertetes Müsli',ratings:{},archived:false,categories:['breakfast']},
+    {...fakeData.recipes[0],id:13,name:'Bewertetes Brot',ratings:{b:5},archived:false,effective_meal_type:'prep'},
+    {...fakeData.recipes[0],id:14,name:'Archiviert',ratings:{a:5},archived:true},
+  ],prepared_batches:[
+    {id:'pizza',recipe_id:11,available:2,quantity:3,ready_on:dateOffset(-1),best_before:dateOffset(2),location:'fridge',planned:false},
+    {id:'planned',recipe_id:11,available:2,quantity:2,ready_on:dateOffset(0),location:'fridge',planned:true},
+    {id:'reserved',recipe_id:11,available:0,quantity:2,ready_on:dateOffset(0),location:'fridge'},
+    {id:'expired',recipe_id:11,available:2,quantity:2,ready_on:dateOffset(-7),best_before:dateOffset(-1),location:'fridge'},
+    {id:'later',recipe_id:11,available:2,quantity:2,ready_on:dateOffset(9),location:'freezer'},
+    {id:'prep',recipe_id:13,available:2,quantity:2,ready_on:dateOffset(-1),location:'pantry'}
+  ],food_leftovers:[
+    {id:'rice',name:'Reis',available:250,quantity:250,unit:'g',state:'prepared',ready_on:dateOffset(-1),best_before:dateOffset(2),location:'fridge'}
+  ]};
+  const bank=()=>panel.renderWeek().split('class="pantry plan-recipe-bank"')[1];
+  assert.match(bank(),/Bewertete Pizza/);
+  assert.match(bank(),/Unbewertetes Müsli/);
+  assert.doesNotMatch(bank(),/Archiviert/);
+  panel.recipePool='all';panel.favoriteFilter='unrated';
+  panel.change({target:{id:'bank-favorites',value:'rated',dataset:{}}});
+  assert.match(bank(),/Bewertete Pizza/);
+  assert.match(bank(),/Bewertetes Brot/);
+  assert.doesNotMatch(bank(),/Unbewertetes Müsli/);
+  assert.equal(panel.favoriteFilter,'unrated');assert.equal(panel.recipePool,'all');
+  assert.equal(new Panel().bankFilter,'rated');
+  panel.change({target:{id:'bank-favorites',value:'unrated',dataset:{}}});
+  assert.match(bank(),/Unbewertetes Müsli/);assert.doesNotMatch(bank(),/Bewertete Pizza/);
+  assert.deepEqual(Array.from(panel.stockBankEntries(),e=>e.lot.id).sort(),['pizza','rice']);
+  assert.match(panel.renderStockBank(),/2 Portionen frei · 1 reserviert/);
+  assert.match(panel.renderStockBank(),/250 g frei/);
+  panel.api=()=>{throw Error('No write before explicit confirmation');};
+  panel.openStockPlan('portion','pizza');
+  assert.equal(panel._editor.kind,'portion');assert.equal(panel._editor.targetDay,dateOffset(0));
+  panel.close();
+  panel.openStockPlan('ingredient','rice',dateOffset(1),'lunch');
+  assert.equal(panel._editor.targetDay,dateOffset(1));assert.equal(panel._editor.targetSlot,'lunch');
+  panel.close();
+  const dataTransfer={value:'',setData(type,value){this.value=value;},getData(){return this.value;}};
+  panel.dragStart({target:{closest:selector=>selector.includes('data-stock-id')?{dataset:{stockKind:'portion',stockId:'pizza'}}:null},dataTransfer});
+  assert.equal(dataTransfer.effectAllowed,'copy');
+  panel.drop({target:{closest:()=>({dataset:{day:dateOffset(2),slot:'dinner'},classList:{remove(){},contains(){return false;}}})},preventDefault(){},dataTransfer});
+  assert.equal(panel._editor.kind,'portion');assert.equal(panel._editor.targetDay,dateOffset(2));assert.equal(panel._editor.targetSlot,'dinner');
+  panel.close();
+  panel.openStockPlan('portion','pizza',dateOffset(3),'dinner');
+  assert.equal(panel._editor,null);assert.match(panel.message,/Lagerzeitraum/);
+  panel.change({target:{id:'bank-favorites',value:'all',dataset:{}}});
+}

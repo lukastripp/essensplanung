@@ -1,5 +1,5 @@
 """Render actual dashboard screenshots with synthetic SQLite data and a mock HA host."""
-from datetime import date
+from datetime import date, datetime, timezone
 import importlib.util
 import json
 from pathlib import Path
@@ -39,7 +39,7 @@ console.log(JSON.stringify(map));
 # exercises the actual UI without using those assets or publishing screenshots.
 if os.environ.get("EP_PREVIEW_SMOKE") == "1":
     icon_paths = "{}"
-    output = root.parent / "preview-smoke-v1.2.2"
+    output = root.parent / "preview-smoke-v1.2.3"
     output.mkdir(exist_ok=True)
 else:
     icon_paths = subprocess.check_output(
@@ -156,6 +156,10 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     chrome = shutil.which("google-chrome") or shutil.which("google-chrome-stable") or shutil.which("chromium")
     browser = p.chromium.launch(headless=True, executable_path=chrome, args=["--no-sandbox"])
     page = browser.new_page(viewport={"width":1600,"height":1240},device_scale_factor=1,locale="de-DE",timezone_id="Europe/Berlin")
+    # Deterministic browser date and an isolated local storage origin.
+    page.route("https://essensplanung-preview.invalid/", lambda route: route.fulfill(status=200, content_type="text/html", body="<html></html>"))
+    page.goto("https://essensplanung-preview.invalid/")
+    page.clock.set_fixed_time(datetime(2027,1,1,12,tzinfo=timezone.utc))
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     page.expose_function("mealRequest", lambda q: {"services": []} if q["action"] == "notify_services" else store.request(q["action"],q["week"],q.get("data",{})))
@@ -253,6 +257,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     assert "Nur Favoriten" in page.locator("essensplanung-panel").inner_text() or page.get_by_text("Nur Favoriten:",exact=False).count()>0
     # Real end-to-end leftover wizard, including an explicit next-week change.
     store.today=lambda:date(2027,1,3)
+    page.clock.set_fixed_time(datetime(2027,1,3,12,tzinfo=timezone.utc))
     source_recipe=by_name["Gemüse-Curry"]
     request("meal",{"day":"2027-01-03","slot":"dinner","recipe_id":source_recipe["id"]})
     result=request("recipe",{"name":"Reispfanne aus Resten","categories":["lunch","dinner"],"servings":2,"details":{"meal_type":"cook"},
@@ -288,6 +293,60 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     page.get_by_role("button",name="Vorräte",exact=True).click()
     page.get_by_text("Zutatenreste",exact=True).wait_for()
     page.screenshot(path=str(output/"reste-vorrat.png"),animations="disabled")
+    # 1.2.3: actual Sunday leftovers appear in the next week's stock bank.
+    pizza=by_name["Pizza"]
+    request("meal",{"day":"2027-01-03","slot":"lunch","recipe_id":pizza["id"]})
+    registered=request("leftover",{"operation":"register","kind":"portion","source_day":"2027-01-03","source_slot":"lunch",
+        "recipe_id":pizza["id"],"quantity":2,"location":"fridge","best_before":"2027-01-05"})
+    pizza_stock=registered["leftover_focus"]["id"]
+    request("leftover",{"operation":"register","kind":"ingredient","source_day":"2027-01-03","source_slot":"lunch",
+        "name":"Paprika","quantity":100,"unit":"g","state":"raw","location":"fridge","best_before":"2027-01-05"})
+    page.get_by_role("button",name="Wochenplan",exact=True).click()
+    page.evaluate("document.querySelector('essensplanung-panel').load()")
+    shelf=page.locator(".stock-bank")
+    card=shelf.locator('[data-stock-id="'+pizza_stock+'"]')
+    card.wait_for()
+    assert "2 Portionen frei" in card.inner_text()
+    assert shelf.get_by_text("Paprika",exact=True).is_visible()
+    shelf.screenshot(path=str(output/"wochenplan-vorrat.png"),animations="disabled")
+    bank=page.locator(".plan-recipe-bank")
+    filter_select=page.locator("#bank-favorites")
+    filter_select.select_option("rated")
+    assert bank.get_by_role("button",name="Porridge ★",exact=False).count()==1
+    assert bank.get_by_role("button",name="Reispfanne aus Resten",exact=False).count()==0
+    assert page.evaluate("localStorage.getItem('essensplanung.week.recipeFilter')")=="rated"
+    page.locator(".below").filter(has=filter_select).screenshot(path=str(output/"wochenplan-rezeptfilter.png"),animations="disabled")
+    filter_select.select_option("unrated")
+    assert bank.get_by_role("button",name="Porridge ★",exact=False).count()==0
+    assert bank.get_by_role("button",name="Reispfanne aus Resten",exact=False).count()==1
+    filter_select.select_option("all")
+    # Tap/click path on mobile opens the same wizard without saving.
+    page.set_viewport_size({"width":390,"height":844})
+    card.click()
+    assert page.locator('input[name="target_day"]').input_value()=="2027-01-04"
+    page.get_by_role("button",name="Später einplanen",exact=True).click()
+    page.set_viewport_size({"width":1600,"height":1240})
+    # Native DragEvent with DataTransfer, against the actual shadow-DOM handlers.
+    transfer=page.evaluate_handle("new DataTransfer()")
+    card.dispatch_event("dragstart",{"dataTransfer":transfer})
+    drop=page.locator('.mealbox[data-day="2027-01-05"][data-slot="dinner"]')
+    drop.dispatch_event("dragover",{"dataTransfer":transfer})
+    drop.dispatch_event("drop",{"dataTransfer":transfer})
+    assert page.locator('input[name="target_day"]').input_value()=="2027-01-05"
+    assert page.locator('select[name="target_slot"]').input_value()=="dinner"
+    page.get_by_role("button",name="Zielmahlzeit prüfen",exact=True).click()
+    page.locator('form[data-form="leftover-apply"]').wait_for()
+    assert "2 fertige Portion(en) einplanen" in page.locator('form[data-form="leftover-apply"]').inner_text()
+    page.locator('input[name="confirmed"]').check()
+    page.locator("dialog").screenshot(path=str(output/"wochenplan-vorrat-dialog.png"),animations="disabled")
+    page.get_by_role("button",name="Rest & Mahlzeit einplanen",exact=True).click()
+    page.locator("dialog").wait_for(state="hidden")
+    assert "Vorrat: 2 P." in drop.inner_text()
+    assert card.count()==0
+    reserved=store.request("get","2027-01-04",{})
+    assert reserved["days"][1]["meals"]["dinner"]["prepared_covered"]==2
+    assert next(b for b in reserved["prepared_batches"] if b["id"]==pizza_stock)["available"]==0
+    assert not any(i["name"]=="Mozzarella" for i in reserved["shopping"])
     assert not errors, errors
     browser.close()
     print("Expanded real dashboard previews and interactive smoke checks with synthetic data succeeded.")
