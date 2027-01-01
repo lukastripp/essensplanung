@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     assert page.locator('select[name="prepared_id"]').input_value()==bread_id
     page.get_by_role("button",name="Schließen",exact=True).click()
     page.get_by_role("button",name="Vorräte",exact=True).click()
-    page.locator(".prepared-panel").wait_for()
+    page.locator(".prepared-panel").filter(has_text="Vorbereitete Portionen").wait_for()
     page.screenshot(path=str(output/"vorraete.png"),animations="disabled")
     page.locator('[data-act="batch-edit"][data-id="'+bread_id+'"]').click()
     page.locator("dialog").screenshot(path=str(output/"charge.png"),animations="disabled")
