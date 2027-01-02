@@ -7,6 +7,7 @@ from threading import Lock
 import base64
 import binascii
 import json
+import hashlib
 import logging
 import math
 import random
@@ -18,7 +19,7 @@ import sqlite3
 _LOGGER = logging.getLogger(__name__)
 ACTION_LABELS = {
     "attendance": "Anwesenheit ändern", "attendance_import": "Anwesenheitsimport", "day_note": "Tagesnotiz speichern",
-    "meal": "Mahlzeit speichern", "move": "Mahlzeit verschieben",
+    "meal": "Mahlzeit speichern", "move": "Mahlzeit verschieben", "clear_week": "Wochenplan leeren",
     "recipe": "Rezept speichern", "archive": "Archivstatus ändern",
     "generate": "Woche würfeln", "settings": "Einstellungen speichern",
     "export_recipes": "Rezept-Export", "import_recipes": "Rezept-Import",
@@ -29,6 +30,8 @@ ACTION_LABELS = {
 MEALS = ("breakfast", "lunch", "dinner")
 EVENT_TYPES = ("away", "friends", "celebration", "holiday", "other")
 MAX_MEAL_RECIPES = 12
+# Planning never needs the base64 photo payload; load it only on demand or duplication.
+RECIPE_PLANNING_COLUMNS = "id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,created_at"
 # The primary recipe stays in the existing meal row; additional recipes are
 # normalized so all links retain referential integrity and the original IDs.
 PLANNED_RECIPES = """SELECT day,slot,recipe_id FROM meal WHERE kind='meal' AND recipe_id IS NOT NULL
@@ -719,7 +722,7 @@ class MealStore:
                 recurring_count=self.apply_recurring(db,start,auto=True)
             if recurring_count:
                 self.log("info",f"{recurring_count} wiederkehrende Mahlzeit(en) automatisch eingeplant.")
-        with self.connect(action not in ("get", "photo", "export_recipes") and not (action=="leftover" and data.get("operation")=="suggest")) as db:
+        with self.connect(action not in ("get", "photo", "export_recipes") and not (action=="leftover" and data.get("operation")=="suggest") and not (action=="clear_week" and data.get("operation")=="preview")) as db:
             if action == "export_recipes":
                 return self.export_recipes(db, data)
             if action == "photo":
@@ -755,6 +758,11 @@ class MealStore:
                 notice = self.import_attendance(db, data)
             elif action == "move":
                 self.move_meal(db, start, end, data)
+            elif action == "clear_week":
+                preview=self.clear_week_preview(db,start,end,data)
+                if data.get("operation")=="preview":
+                    return preview
+                notice=self.clear_week(db,start,end,data,preview)
             elif action == "recipe":
                 self.save_recipe(db, data)
             elif action == "import_recipes":
@@ -1255,6 +1263,67 @@ class MealStore:
             db.executemany("INSERT INTO meal_extra(day,slot,position,recipe_id) VALUES(?,?,?,?)",
                            [(day, slot, i, rid) for i, rid in enumerate(ids[1:], 1)])
 
+    def clear_week_preview(self,db,start,end,data):
+        """Only plan deletion; preserve actual booked withdrawals and other weeks."""
+        include_locked=boolean(data.get("include_locked",False))
+        include_events=boolean(data.get("include_events",False))
+        first,last=start.isoformat(),end.isoformat()
+        rows=self.read_meals(db,first,last)
+        keep={}
+        for key,row in rows.items():
+            if row["prepared_used"] or (row["food_leftover"] and row["food_leftover"]["used"]):
+                keep[key]="Entnahme oder Verbrauch bereits gebucht"
+            elif row["locked"] and not include_locked:
+                keep[key]="Fixierte Mahlzeit"
+            elif row["kind"]=="event" and not include_events:
+                keep[key]="Ereignis / Platzhalter"
+        # A retained target must never lose its source, including in another week.
+        links=[dict(r) for r in db.execute(
+            "SELECT day,slot,source_day,source_slot FROM meal WHERE source_day BETWEEN ? AND ? ORDER BY day,slot",
+            (first,last))]
+        changed=True
+        while changed:
+            changed=False
+            for link in links:
+                source=(link["source_day"],link["source_slot"])
+                target=(link["day"],link["slot"])
+                if source in rows and source not in keep and (target not in rows or target in keep):
+                    keep[source]="Restemahlzeit außerhalb der Woche verknüpft" if target not in rows else "Quelle einer erhaltenen Restemahlzeit"
+                    changed=True
+        def entry(key,row):
+            names=[r["name"] for rid in row["recipe_ids"] for r in db.execute("SELECT name FROM recipe WHERE id=?",(rid,))]
+            return {"day":key[0],"slot":key[1],"name":row["title"] or " + ".join(names) or row["note"] or "Leeres fixiertes Feld"}
+        ordered=sorted(rows,key=lambda key:(key[0],MEALS.index(key[1])))
+        remove=[entry(k,rows[k]) for k in ordered if k not in keep]
+        retained=[{**entry(k,rows[k]),"reason":keep[k]} for k in ordered if k in keep]
+        # Include the exact database state and relevant cross-week dependencies.
+        # The token is compared again inside the deletion transaction.
+        state={"week":first,"include_locked":include_locked,"include_events":include_events,
+               "rows":[[list(k),rows[k]] for k in ordered],"links":links,"retained":retained,"remove":remove}
+        token=hashlib.sha256(json.dumps(state,sort_keys=True,ensure_ascii=False,separators=(",",":")).encode()).hexdigest()
+        return {"week":first,"end":last,"remove":remove,"retained":retained,"token":token}
+
+    def clear_week(self,db,start,end,data,preview):
+        if data.get("operation")!="execute" or not boolean(data.get("confirmed",False)):
+            raise ValueError("Wochenplan nur nach ausdrücklicher Bestätigung leeren.")
+        if data.get("token")!=preview["token"]:
+            raise ValueError("Die Woche hat sich seit der Vorschau geändert. Bitte erneut prüfen.")
+        # Cascades delete meal_extra and unused ingredient reservations. Actual
+        # stock quantities remain untouched. Remove later targets before sources.
+        entries=preview["remove"]
+        for item in reversed(entries):
+            db.execute("DELETE FROM meal WHERE day=? AND slot=?",(item["day"],item["slot"]))
+        if entries:
+            # Do not silently restore this week's auto-recurrences on the next
+            # GET. Retain all rules and all other dates; manual Apply still works.
+            for rule in db.execute("SELECT id,weekday,start_day,interval_weeks FROM recurring_meal WHERE auto=1").fetchall():
+                delta=(start-parse_date(rule["start_day"])).days//7
+                if delta>=0 and delta%rule["interval_weeks"]==0:
+                    day=(start+timedelta(days=rule["weekday"])).isoformat()
+                    db.execute("INSERT OR IGNORE INTO recurring_applied VALUES(?,?)",(rule["id"],day))
+        count=len(preview["retained"])
+        return f"{len(entries)} Mahlzeit(en)/Einträge geleert."+(f" {count} geschützte Einträge bleiben erhalten." if count else "")
+
     def move_meal(self, db, start, end, data):
         """Atomically move/swap whole meals, including titles, events and all recipes."""
         day1, day2 = parse_date(data["from_day"]), parse_date(data["to_day"])
@@ -1730,6 +1799,12 @@ class MealStore:
 
     def snapshot(self, db, start, notice=""):
         days = []
+        today=self.today().isoformat()
+        presence_cache={}
+        def presence_for(day):
+            if day not in presence_cache:
+                presence_cache[day]=self.presence(db,day)
+            return presence_cache[day]
         recipes = [self.recipe_dict(r) for r in db.execute("SELECT id,name,categories,servings,ingredients,instructions,url,favorite,archived,calories,season_mode,season_months,details,created_at,(photo!='') AS has_photo FROM recipe ORDER BY name COLLATE NOCASE")]
         by_id = {r["id"]: r for r in recipes}
         for r in recipes:
@@ -1756,8 +1831,8 @@ class MealStore:
             by_id[r["recipe_id"]]["history"].append({"day": r["day"], "slot": "prep"})
         for r in recipes:
             r["history"].sort(key=lambda h: h["day"], reverse=True)
-            past=[h for h in r["history"] if h["day"]<self.today().isoformat()]
-            future=[h for h in r["history"] if h["day"]>=self.today().isoformat()]
+            past=[h for h in r["history"] if h["day"]<today]
+            future=[h for h in r["history"] if h["day"]>=today]
             r["stats"]={"past":len(past),"upcoming":len(future),"last":past[0]["day"] if past else None}
         aggregate = {}
         contributions = []
@@ -1791,7 +1866,6 @@ class MealStore:
         for r in db.execute("SELECT day,recipe_id,shopping,portions FROM day_recipe WHERE day BETWEEN ? AND ? ORDER BY day,position", (first, last)):
             day_recipes.setdefault(r["day"], []).append({"recipe_id": r["recipe_id"], "shopping": bool(r["shopping"]), "portions": r["portions"]})
         reminders = {r["day"]: self.reminder_dict(r) for r in db.execute("SELECT * FROM day_reminder WHERE day BETWEEN ? AND ?", (first,last))}
-        existing = self.read_meals(db, start.isoformat(), (start+timedelta(days=6)).isoformat())
         leftover_candidates = []
         batches={b["id"]:b for b in self.batches(db)}
         all_meals = self.read_meals(db,(start-timedelta(days=7)).isoformat(),(start+timedelta(days=13)).isoformat())
@@ -1799,16 +1873,16 @@ class MealStore:
         for (d,sl),row in all_meals.items():
             if row["source_day"]:
                 k=(row["source_day"],row["source_slot"])
-                allocated[k] = allocated.get(k,0)+self.meal_demand(db,d,sl,row)
+                allocated[k] = allocated.get(k,0)+self.meal_demand(db,d,sl,row,presence_for(d))
         for (d,sl),row in all_meals.items():
             if d<=last and row["recipe_ids"] and not row["source_day"] and not row["prepared_id"] and row["kind"]=="meal":
-                demand = self.meal_demand(db,d,sl,row)
+                demand = self.meal_demand(db,d,sl,row,presence_for(d))
                 total = max(row["cook_portions"] or 0,demand + allocated.get((d,sl),0))
                 leftover_candidates.append({"day":d,"slot":sl,"recipe_ids":row["recipe_ids"],"remaining":max(0,total-demand-allocated.get((d,sl),0))})
         for i in range(7):
             day = (start + timedelta(days=i)).isoformat()
-            p = self.presence(db, day)
-            slots = {m: existing.get((day,m), self.empty_meal()) for m in MEALS}
+            p = presence_for(day)
+            slots = {m: all_meals.get((day,m), self.empty_meal()) for m in MEALS}
             for slot, m in slots.items():
                 demand = self.meal_demand(db,day,slot,m,p)
                 planned = allocated.get((day,slot),0)
@@ -2032,7 +2106,7 @@ class MealStore:
                 continue
             batch=db.execute("SELECT recipe_id,ready_on,best_before FROM prepared_batch WHERE id=?",(row["prepared_id"],)).fetchone() if row["prepared_id"] else None
             for rid in row["recipe_ids"]:
-                recipe=self.recipe_dict(db.execute("SELECT * FROM recipe WHERE id=?",(rid,)).fetchone())
+                recipe=self.recipe_dict(db.execute(f"SELECT {RECIPE_PLANNING_COLUMNS} FROM recipe WHERE id=?",(rid,)).fetchone())
                 covered=batch and batch["recipe_id"]==rid and (row["prepared_portions"] or 0)>=demand and batch["ready_on"]<=day and (not batch["best_before"] or batch["best_before"]>=day)
                 if recipe["effective_meal_type"] in ("cook","prep") and not covered:
                     return True
@@ -2081,8 +2155,8 @@ class MealStore:
         away=any(eats and not p["attendance"][slot][pid] for pid,eats in p["participation"][slot].items())
         other_cook=self.leftover_other_cooking(db,day,slot)
         rated={r["recipe_id"] for r in db.execute("SELECT DISTINCT recipe_id FROM recipe_rating")}
-        recipes=(db.execute("SELECT * FROM recipe WHERE id=?",(lot["recipe_id"],)) if kind=="portion"
-                 else db.execute("SELECT * FROM recipe WHERE archived=0 ORDER BY name COLLATE NOCASE"))
+        recipes=(db.execute(f"SELECT {RECIPE_PLANNING_COLUMNS} FROM recipe WHERE id=?",(lot["recipe_id"],)) if kind=="portion"
+                 else db.execute(f"SELECT {RECIPE_PLANNING_COLUMNS} FROM recipe WHERE archived=0 ORDER BY name COLLATE NOCASE"))
         for raw in recipes:
             r=self.recipe_dict(raw)
             rid=r["id"]
@@ -2183,6 +2257,8 @@ class MealStore:
             if not choices:
                 raise ValueError("Rezept passt nicht mehr zur Zielmahlzeit oder zum Rest. Vorschläge erneut laden.")
             c=choices[0]
+            if "expected_choice" in data and data["expected_choice"]!=c:
+                raise ValueError("Restmenge oder Rezept hat sich seit der Suche geändert. Bitte erneut prüfen.")
             prev=self.read_meals(db,day,day).get((day,slot),self.empty_meal())
             payload={"slot":slot,"recipe_id":rid,"note":prev["note"],"portions":prev["portions"]}
             if kind=="portion":
@@ -2192,7 +2268,7 @@ class MealStore:
             if qty is None or qty>suggestion["available"]+1e-8:
                 raise ValueError("Restmenge überschreitet den freien Bestand.")
             lot=db.execute("SELECT * FROM food_leftover WHERE id=?",(data["id"],)).fetchone()
-            raw=db.execute("SELECT * FROM recipe WHERE id=?",(rid,)).fetchone()
+            raw=db.execute(f"SELECT {RECIPE_PLANNING_COLUMNS} FROM recipe WHERE id=?",(rid,)).fetchone()
             recipe=self.recipe_dict(raw)
             ing=recipe["ingredients"][c["ingredient_index"]]
             cover=data.get("covered_amount")
@@ -2422,7 +2498,7 @@ class MealStore:
             if auto and (parse_date(day)<self.today() or db.execute("SELECT 1 FROM recurring_applied WHERE rule_id=? AND day=?",(r["id"],day)).fetchone()):
                 continue
             meal=self.read_meals(db,day,day).get((day,r["slot"]),self.empty_meal())
-            recipe=db.execute("SELECT * FROM recipe WHERE id=? AND archived=0",(r["recipe_id"],)).fetchone()
+            recipe=db.execute(f"SELECT {RECIPE_PLANNING_COLUMNS} FROM recipe WHERE id=? AND archived=0",(r["recipe_id"],)).fetchone()
             if meal["locked"] or self.meal_filled(meal):
                 db.execute("INSERT OR IGNORE INTO recurring_applied VALUES(?,?)",(r["id"],day))
                 continue

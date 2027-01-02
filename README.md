@@ -12,6 +12,8 @@ Lokale Wochenplanung, Rezeptbuch und Einkaufsliste mit SQLite, direkt in der
 Home-Assistant-Seitenleiste. Die gesamte Einrichtung erfolgt grafisch; keine
 Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 
+**Version 1.2.4 – Woche leeren & Stabilität:** Gesamten ausgewählten Wochenplan nach Vorschau und Bestätigung zurücksetzen, optional inklusive fixierter Mahlzeiten und Platzhalter. Freie Restreservierungen werden gelöst, gebuchte Entnahmen und abhängige Quellen bleiben geschützt. Verbesserte Prüfung gegen gleichzeitige Änderungen und weniger wiederholte SQLite-Abfragen, keine Bilddaten bei der Restesuche. Keine Datenbankmigration.
+
 **Version 1.2.3 – Direkt im Wochenplan:** Rezeptbestand nach allen, bewerteten Favoriten oder unbewerteten Rezepten filtern. Freie fertige Gerichte und Zutatenreste aus dem Vorrat direkt in Mahlzeiten ziehen oder antippen, sicher prüfen und reservieren. Keine neue Datenbankmigration.
 
 **Version 1.2.2 – Resteverwertung:** Direkt an der Mahlzeit tatsächliche Restportionen oder Zutatenmengen erfassen, passende Rezepte für einen Folgetag aus Favoriten oder allen Rezepten suchen und den Wochenplan nach Bestätigung umplanen. Vergleichbare Mengen werden anteilig verrechnet; keine automatische Umrechnung zwischen rohen und gegarten Mengen. SQLite-Schema 8.
@@ -36,6 +38,7 @@ Lovelace-Konfiguration und keine zusätzliche Cloud erforderlich.
 | --- | --- |
 | [Ernährungsübersicht](docs/preview/ernaehrung.png) | Geplante Werte pro Person und Tag; unbekannte Werte ausdrücklich markiert. |
 | [Personen & Einstellungen](docs/preview/einstellungen.png) · [Zeitbudgets](docs/preview/planungsregeln.png) | Freiwillige Richtwerte, Mitnehmen, Zeitbudgets und Planungseinstellungen. |
+| [Woche leeren](docs/preview/woche-leeren.png) | Vorschau, geschützte Einträge und bewusste Bestätigung der Löschung. |
 | [Woche würfeln](docs/preview/wuerfeln.png) | Planungsprofile, Wiederholungsabstand, Vorkochen, Vorratsnutzung und frische Zutaten. |
 | [Rezeptbuch](docs/preview/rezepte.png) · [Liste](docs/preview/rezepte-liste.png) · [Favoriten](docs/preview/rezepte-favoriten.png) · [Editor](docs/preview/rezept-einstellungen.png) | Suche, kombinierte Filter, Bewertung, Hinzufügedatum, Statistik und Rezeptdetails. |
 | [Rezeptfilter im Wochenplan](docs/preview/wochenplan-rezeptfilter.png) · [Vorrat direkt planen](docs/preview/wochenplan-vorrat.png) · [Zielprüfung](docs/preview/wochenplan-vorrat-dialog.png) | Favoriten filtern, verfügbare Reste sehen und mit Drag-and-drop reservieren. |

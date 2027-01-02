@@ -1,6 +1,6 @@
 # Essensplanung – Schritt-für-Schritt-Anleitung
 
-Stand 1.2.3 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
+Stand 1.2.4 · Deutsch · Alle Screenshots zeigen fiktive Demodaten.
 
 Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anleitung** (vor Diagnose) verfügbar.
 
@@ -29,6 +29,7 @@ Diese vollständige Anleitung ist auch direkt in der Essensplanung unter **Anlei
 - [19. Update von 1.1.1](#19-update-von-111)
 - [20. Tatsächliche Reste einfach weiterverwenden](#20-tatsächliche-reste-einfach-weiterverwenden)
 - [21. Favoriten und Vorräte direkt im Wochenplan](#21-favoriten-und-vorräte-direkt-im-wochenplan)
+- [22. Woche leeren und neu planen](#22-woche-leeren-und-neu-planen)
 
 ---
 
@@ -264,7 +265,7 @@ Die Integration fügt native Entitäten automatisch hinzu.
 ## 19. Update von 1.1.1
 
 1. Backup erstellen (inkl. `essensplanung.sqlite3`).
-2. Version 1.2.3 über HACS herunterladen und HA neu starten. Bei einem Upgrade von älteren Versionen wird SQLite additiv auf Schema 8 migriert; ab 1.2.2 bleibt das Schema unverändert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
+2. Version 1.2.4 über HACS herunterladen und HA neu starten. Bei einem Upgrade von älteren Versionen wird SQLite additiv auf Schema 8 migriert; ab 1.2.2 bleibt das Schema unverändert. Neu hinzugefügte Rezepte erhalten ein Datum; für Altbestand fehlt es weiterhin. Rezepte, Fotos, Personen, Pläne, Bewertungen, Einkaufsstatus und Vorräte bleiben erhalten.
 3. Dashboard neu laden. Neue Ernährungsprofile, Zeitbudgets, Vorratsnutzung und automatische Mehrportionen sind optional; es werden keine bestehenden Pläne automatisch neu gewürfelt.
 4. Einstellungen und Rezepte bei Bedarf pflegen. Die JSON-Importstruktur bleibt kompatibel, einschließlich großer Sammlungen mit Bildern aus 1.1.1.
 
@@ -350,3 +351,16 @@ Alle Kategorien werden gemeinsam gefiltert, inklusive Vorbereitung/Backen. Das R
 ![Ziel nach Drag-and-drop vorausgewählt und geprüft](preview/wochenplan-vorrat-dialog.png)
 
 Nur freie, bereits vorhandene Restbestände werden angeboten; geplante Chargen, vollständig reservierte Mengen und Bestände außerhalb des gewählten Zeitraums bleiben in **Vorräte** verwaltbar. Vorbereitungsrezepte wie Brot bleiben über den Mahlzeiteneditor verknüpfbar. Das Dashboard bestimmt keine tatsächliche Haltbarkeit; das eingetragene Lagerdatum ist nur eine Planungshilfe.
+
+## 22. Woche leeren und neu planen
+
+1. Im Wochenplan die gewünschte Kalenderwoche auswählen. Neben **Woche würfeln** auf **Woche leeren** klicken.
+2. Falls gewünscht, auch fixierte Mahlzeiten bzw. Ereignisse/Platzhalter zum Löschen markieren. Ohne Haken bleiben sie erhalten.
+3. **Vorschau prüfen** zeigt die Anzahl sowie die zu löschenden und geschützten Einträge. Prüfe Kalenderwoche und Umfang.
+4. Löschung ausdrücklich bestätigen und **Woche jetzt leeren**. Danach neu würfeln oder manuell planen.
+
+![Woche leeren mit Vorschau und geschützten Einträgen](preview/woche-leeren.png)
+
+Rezepte, Bewertungen, Anwesenheit, manuell gesetzte Essens-Teilnahme, Tagesnotizen einschließlich verknüpfter Rezepte und Erinnerungen, Vorratsmengen und manuelle Einkaufsposten bleiben erhalten. Der Rezeptbedarf auf der Einkaufsliste wird aus der neuen Planung berechnet. Nicht gebuchte Reservierungen gelöschter Mahlzeiten werden freigegeben. Bereits gebuchter Verbrauch und Mahlzeiten, von denen weiterhin eine Resteverknüpfung abhängt, bleiben geschützt und werden in der Vorschau genannt. Andere Wochen bleiben unverändert.
+
+Automatische Wiederholungen werden nicht sofort wieder eingetragen; über **Vorlagen & Wiederholungen** können sie bewusst neu angewendet werden. Vor dem Löschen prüft die Integration nochmals den aktuellen Stand. Wurde der Plan inzwischen auf einem anderen Gerät verändert, muss die Vorschau erneut geprüft werden. Die Löschung ist nicht rückgängig zu machen; bei Bedarf vorher eine Wochenvorlage speichern.

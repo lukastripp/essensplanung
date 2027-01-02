@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.4 – Woche leeren & Stabilität (Stable)
+
+- Neuer Button Woche leeren mit Vorschau und ausdrücklicher Bestätigung; optional fixierte Mahlzeiten und Ereignisse einbeziehen.
+- Nur ausgewählte Woche; Rezepte, Anwesenheit, Essens-Teilnahme, Tagesnotizen, Vorratsmengen und manuelle Einkäufe bleiben erhalten. Nicht gebuchte Restreservierungen werden freigegeben; gebuchte Entnahmen und Quellen erhaltener Restemahlzeiten bleiben geschützt.
+- Gegen gleichzeitige Änderungen geschützte Löschvorschau und Resteverwertung; automatische Wiederholungen füllen die geleerte Woche nicht unmittelbar neu.
+- Weniger SQL-Abfragen pro Wochenansicht durch einmalige Anwesenheitsberechnung je Tag und gemeinsames Laden der Mahlzeiten; Restesuche liest keine Base64-Rezeptbilder. Tests und Anleitung ergänzt; SQLite-Schema 8 unverändert.
+
 ## 1.2.3 – Favoriten und Vorräte direkt im Wochenplan (Stable)
 
 - Rezeptbestand unter der Wochenübersicht mit eigenständigem Filter (alle, bewertet, unbewertet); Browser merkt Auswahl. Alle Kategorien einschließlich Vorbereitung bleiben vorhanden.

@@ -1,4 +1,4 @@
-/* Essensplanung v1.2.3 — full-page Home Assistant custom panel. */
+/* Essensplanung v1.2.4 — full-page Home Assistant custom panel. */
 (() => {
   const TAG = 'essensplanung-panel';
   if (customElements.get(TAG)) return;
@@ -180,6 +180,17 @@
       "Hat ein ausgewähltes Rezept für die mitessenden Personen 400 g ausdrücklich gekochten Reis, werden 250 g eingesetzt und 150 g bleiben zusätzlich zuzubereiten. Menge bei Bedarf anpassen. Ist im Rezept nur Reis oder Trockenreis angegeben, wird nichts automatisch umgerechnet: selbst geprüfte Anrechnung in der Rezept-Einheit eingeben und bestätigen.",
       "Bei fertigen Gerichten übernimmt der Dialog das tatsächliche Gericht und die vorhandenen Portionen. Bei einer übrigen von zwei benötigten Portionen fällt nur eine Portion als neuer Zutatenbedarf an. Vorhandenes einfaches Abendessen bewusst bestätigen oder anderes Zeitfenster wählen. Fixierte, benannte und bereits verknüpfte Mahlzeiten bleiben geschützt.",
       "Eignung, Transport und Lagerfähigkeit für den Zieltag selbst prüfen und bestätigen. Der Rest wird reserviert, nicht sofort als verbraucht gebucht. Am Zieltag in der Mahlzeit Verbrauch bestätigen oder die Reservierung lösen. Unter Vorräte → Zutatenreste bzw. Vorbereitete Portionen später einplanen. Gegenwärtig ist ein Zutatenrest je Zielmahlzeit verknüpfbar."
+    ],
+    "tab": "week"
+  },
+  {
+    "title": "Wochenplan vollständig neu planen",
+    "intro": "Woche leeren entfernt ausschließlich die gewünschte Planung, nicht den Rezeptbestand.",
+    "steps": [
+      "Zur gewünschten Kalenderwoche wechseln und oben neben Woche würfeln auf Woche leeren klicken.",
+      "Wahlweise auch fixierte Mahlzeiten und Ereignisse/Platzhalter leeren. Vorschau prüfen zeigt die Anzahl sowie die gelöschten und geschützten Einträge.",
+      "Bestätigen und Woche jetzt leeren. Anwesenheit, Essens-Teilnahme, Tagesnotizen samt Rezepten, Vorratsmengen und manuelle Einkäufe bleiben bestehen; freie Reservierungen werden freigegeben. Bereits gebuchter Verbrauch und Quellen erhaltener Restemahlzeiten bleiben geschützt.",
+      "Woche würfeln oder neu manuell planen. Automatische Wiederholungen dieser Woche werden nicht sofort wieder eingetragen; über Vorlagen & Wiederholungen können sie erneut bewusst übernommen werden. Andere Wochen bleiben unverändert."
     ],
     "tab": "week"
   },
@@ -396,7 +407,7 @@
         <nav class="tabs">${[['week','mdi:calendar-week','Wochenplan'],['today-view','mdi:calendar-today','Tagesansicht'],['recipes','mdi:book-open-page-variant-outline','Rezepte'],['shopping','mdi:cart-outline','Einkaufsliste'],['pantry','mdi:package-variant-closed','Vorräte'],['attendance','mdi:calendar-account-outline','Anwesenheit'],['help','mdi:book-open-variant','Anleitung'],['diagnostics','mdi:database-check-outline','Diagnose']].map(([key,i,label])=>`<button data-act="tab" data-key="${key}" class="${this.tab===key?'active':''}">${icon(i)} ${label}</button>`).join('')}</nav>
         <div class="statusline ${this.isError?'error':''}" role="status">${esc(this.message||'')}</div>
         ${this.tab==='help'?this.renderHelp():this.tab==='diagnostics'?this.renderDiagnostics():d?this.tab==='week'?this.renderWeek():this.tab==='today-view'?this.renderToday():this.tab==='pantry'?this.renderPantry():this.tab==='recipes'?this.renderRecipes():this.tab==='attendance'?this.renderAttendance():this.renderShopping():`<div class="loading">${this.message?'Noch keine Verbindung zur Integration.':'Wochenplan wird geladen …'} <button data-act="refresh">Erneut versuchen</button></div>`}
-        <div class="footer">Lokal gespeichert · SQLite · Version 1.2.3</div></main>${this._editor?this.renderDialog():''}`;
+        <div class="footer">Lokal gespeichert · SQLite · Version 1.2.4</div></main>${this._editor?this.renderDialog():''}`;
       const scroll=root.querySelector('.scroll');if(scroll)scroll.scrollLeft=oldScroll;
       const dialog=root.querySelector('dialog');if(dialog){if(this._editor?.type==='cook')dialog.classList.add('cook-dialog');dialog.showModal();const preview=root.querySelector('#photo-preview');if(preview&&safePhoto(this._editor?.photo)){preview.src=this._editor.photo;preview.hidden=false;}dialog.addEventListener('cancel',e=>{e.preventDefault();this.close();});}
     }
@@ -405,7 +416,7 @@
       const possible=d.days.reduce((n,x)=>n+SLOTS.filter(s=>countEat(x,s)>0).length,0);
       const totalPeople=this.people().length,together=d.days.reduce((n,x)=>n+SLOTS.filter(s=>countHome(x,s)===totalPeople).length,0);
       return `<div class="stats"><div class="stat"><strong>${scheduled}/${possible}</strong><small>Mahlzeiten geplant</small></div><div class="stat"><strong>${together}/21</strong><small>${totalPeople===1?'Mahlzeiten zu Hause':'Mahlzeiten mit allen'}</small></div><div class="stat"><strong>${d.recipes.filter(r=>!r.archived).length}</strong><small>Gerichte im Bestand</small></div></div>
-        <div class="tools"><button class="primary" data-act="generate">${icon('mdi:dice-multiple-outline')} Woche würfeln</button><button data-act="new-recipe">${icon('mdi:plus')} Gericht anlegen</button><button data-act="seed" class="small">Startwoche</button><button data-act="templates" class="small">${icon('mdi:calendar-multiple')} Vorlagen & Wiederholungen</button><span class="grow"></span><div class="legend"><span><i class="dot green"></i>Alle da</span><span><i class="dot amber"></i>Teilweise da</span><span><i class="dot red"></i>Niemand da</span></div></div>
+        <div class="tools"><button class="primary" data-act="generate">${icon('mdi:dice-multiple-outline')} Woche würfeln</button><button class="danger" data-act="clear-week">${icon('mdi:calendar-remove-outline')} Woche leeren</button><button data-act="new-recipe">${icon('mdi:plus')} Gericht anlegen</button><button data-act="seed" class="small">Startwoche</button><button data-act="templates" class="small">${icon('mdi:calendar-multiple')} Vorlagen & Wiederholungen</button><span class="grow"></span><div class="legend"><span><i class="dot green"></i>Alle da</span><span><i class="dot amber"></i>Teilweise da</span><span><i class="dot red"></i>Niemand da</span></div></div>
         ${this.pick?`<div class="pickbar"><span>${esc(this.recipe(this.pick)?.name)} ausgewählt – passende Zelle antippen.</span><button data-act="cancel-pick" class="small">Abbrechen</button></div>`:''}
         <p class="sub presence-help">Namen bei jeder Mahlzeit antippen: ${icon('mdi:home-variant')} da = zu Hause, ${icon('mdi:exit-run')} weg = unterwegs. Oben beim Datum den ganzen Tag umstellen (3/3 = alle Mahlzeiten zu Hause). Beim Würfeln: maximal eine Kochmahlzeit pro Tag, sonst schnell oder To-go.</p>
         <div class="scroll"><table class="week-table"><thead><tr><th class="day-heading" scope="col">${icon('mdi:calendar-clock')}<br>Tages&shy;anwesenheit</th>${d.days.map((x,i)=>{const total=this.people().reduce((n,p)=>n+countDay(x,p),0),cooks=['lunch','dinner'].filter(slot=>{const m=x.meals[slot];return m.kind!=='event'&&!m.source_day&&(m.demand||m.cook_total||countEat(x,slot))&&recipeIds(m).some(id=>(id!==m.prepared_recipe_id||m.prepared_covered<m.demand)&&['cook','prep'].includes(mealType(this.recipe(id))));}).length;return `<th class="day ${total===totalPeople*3?'green':total===0?'red':'amber'} ${x.day===dstr(new Date())?'today':''}"><div class="daytop"><strong>${DAY[i]}</strong><small>${fmt(x.day)}</small></div><div class="status">${total===totalPeople*3?'Alle ganztags da':total===0?'Niemand da':'Teilweise da'}</div><div class="presence day-presence">${this.people().map(p=>this.dayPresenceButton(x,p)).join('')}</div><button class="daynote" data-act="day-note" data-day="${x.day}">${icon('mdi:note-edit-outline')} ${esc(x.note||'Notiz')} ${x.reminder?icon('mdi:bell-ring-outline'):''}</button>${cooks>1?'<span class="plan-conflict" title="Beim Neuwürfeln können nicht fixierte Mahlzeiten angepasst werden.">2 Kochmahlzeiten</span>':''}${(x.note_recipes||[]).map(item=>{const r=this.recipe(item.recipe_id);return r?`<button class="note-link" data-act="detail-note" data-day="${x.day}" data-rid="${r.id}" title="Rezept zur Tagesnotiz öffnen">${icon('mdi:book-open-variant')} ${esc(r.name)} ${item.shopping?icon('mdi:cart-outline'):''}</button>`:'';}).join('')}</th>`;}).join('')}</tr></thead><tbody>
@@ -587,6 +598,25 @@
         if(focus)this.openLeftoverPlan(focus.kind,focus.id);
       }
     }
+    async previewClearWeek(ed,f){
+      if(this.busy||ed.week!==this.week)return;
+      ed.includeLocked=f.has('include_locked');ed.includeEvents=f.has('include_events');ed.preview=null;
+      this.busy=true;this.render();this.status('Woche prüfen …');
+      try{
+        const result=await this.api('clear_week',{operation:'preview',include_locked:ed.includeLocked,include_events:ed.includeEvents},ed.week);
+        if(this._editor!==ed||ed.week!==this.week)return;
+        ed.preview=result;this.message='';this.isError=false;this.render();
+      }catch(e){this.status(errorText(e,'Vorschau konnte nicht geladen werden.'),true);}
+      finally{this.busy=false;}
+    }
+    confirmClearWeek(ed,f){
+      if(!ed.preview?.remove.length||ed.week!==this.week||!f.has('confirmed'))return;
+      this.mutate('clear_week',{operation:'execute',token:ed.preview.token,confirmed:true,include_locked:ed.includeLocked,include_events:ed.includeEvents});
+    }
+    renderClearWeek(ed){
+      const p=ed.preview,describe=item=>fmt(item.day)+' · '+LABEL[item.slot]+' · '+item.name;
+      return `<p><strong>KW ${isoWeek(ed.week)} · ${isoYear(ed.week)} · ${fmt(ed.week)} – ${fmt(plus(ed.week,6))}</strong></p><p class="sub">Nur die Mahlzeiten dieser Woche leeren. Rezepte, Anwesenheit, Essens-Teilnahme, Tagesnotizen, Vorratsmengen und manuelle Einkäufe bleiben erhalten. Nicht verbrauchte Restreservierungen der gelöschten Mahlzeiten werden freigegeben.</p><form data-form="clear-week-preview"><div class="checks"><label><input type="checkbox" name="include_locked" ${ed.includeLocked?'checked':''}> Auch fixierte Mahlzeiten leeren</label><label><input type="checkbox" name="include_events" ${ed.includeEvents?'checked':''}> Auch Ereignisse / Platzhalter leeren</label></div><p class="sub">Bereits gebuchte Entnahmen und Quellen erhaltener Restemahlzeiten bleiben geschützt. Automatische Wiederholungen werden in dieser Woche nicht unmittelbar neu eingesetzt.</p><button type="submit">${icon('mdi:clipboard-check-outline')} Vorschau prüfen</button></form>${p?`<div class="list-card"><strong>${p.remove.length} zu löschende Einträge · ${p.retained.length} bleiben erhalten</strong>${p.remove.length?`<details><summary>Zu löschende Einträge anzeigen</summary><ul>${p.remove.map(item=>'<li>'+esc(describe(item))+'</li>').join('')}</ul></details>`:'<p class="sub">In dieser Auswahl gibt es nichts zu leeren.</p>'}${p.retained.length?`<h3>Bleiben erhalten</h3><ul>${p.retained.map(item=>'<li>'+esc(describe(item))+' – '+esc(item.reason)+'</li>').join('')}</ul>`:''}</div>${p.remove.length?`<form data-form="clear-week-confirm"><div class="checks"><label><input name="confirmed" type="checkbox" required> Ich möchte die angezeigten ${p.remove.length} Einträge endgültig leeren.</label></div><div class="dialogfooter"><button type="button" data-act="close">Abbrechen</button><button type="submit" class="danger">Woche jetzt leeren</button></div></form>`:''}`:''}`;
+    }
     async searchLeftover(ed,f){
       if(this.busy)return;
       ed.targetDay=f.get('target_day');ed.targetSlot=f.get('target_slot');ed.pool=f.get('recipe_pool')||'all';
@@ -604,7 +634,7 @@
       const covered=numberOrNull(f.get('covered_amount'))||0;
       const payload={operation:'plan',kind:ed.kind,id:ed.id,recipe_id:c.recipe_id,ingredient_index:c.ingredient_index,
         target_day:ed.result.target_day,target_slot:ed.result.target_slot,recipe_pool:ed.pool,
-        replace:f.has('replace'),confirmed:f.has('confirmed'),expected_target:Object.fromEntries(['current','current_ids','demand','requires_replace'].map(k=>[k,ed.result[k]]))};
+        replace:f.has('replace'),confirmed:f.has('confirmed'),expected_choice:c,expected_target:Object.fromEntries(['current','current_ids','demand','requires_replace'].map(k=>[k,ed.result[k]]))};
       if(ed.kind==='ingredient')Object.assign(payload,{quantity:Number(f.get('quantity')),covered_amount:covered,confirm_cover:c.comparable||f.has('confirm_cover')});
       const target=ed.result.target_day;
       if(await this.mutate('leftover',payload)){
@@ -750,6 +780,8 @@
         title='Rezeptsammlung importieren';
         const names=new Set(this.data.recipes.map(r=>r.name.trim().toLowerCase()));
         content=`<form data-form="import-batch"><p class="sub">${e.recipes.length} Rezepte erkannt. Vorhandene Rezepte werden standardmäßig übersprungen.</p><div class="selection-list">${e.recipes.map(r=>`<div>${esc(r.name)} ${names.has(r.name.trim().toLowerCase())?'<span class="tag">Vorhanden</span>':'<span class="tag">Neu</span>'}</div>`).join('')}</div><div class="checks"><label><input name="replace" type="checkbox"> Vorhandene Rezepte mit gleichem Namen aktualisieren</label></div><p class="sub">Große Sammlungen werden automatisch in kleinen Paketen übertragen und gemeinsam gespeichert. Wochenpläne bleiben erhalten. Bei einem Validierungsfehler wird der gesamte Import abgebrochen.</p><p id="import-progress" class="sub" role="status" hidden></p><div class="dialogfooter"><button id="import-start" class="primary" type="submit">Import starten</button></div></form>`;
+      }else if(e.type==='clear-week'){
+        title='Woche leeren';content=this.renderClearWeek(e);
       }else if(e.type==='generate'){
         title='Woche würfeln';content=`<form data-form="generate"><p class="sub">Pro Tag maximal eine aktiv gekochte Hauptmahlzeit, bevorzugt wenn möglichst viele zu Hause sind (bei Gleichstand abends). Die andere ist schnell oder To-go. Bei Abwesenheit wird eine mitnehmbare Mahlzeit bevorzugt bzw. verlangt, soweit Essensbedarf besteht. Alltagsfrühstück darf sich wiederholen; besondere Frühstücke haben am Wochenende Vorrang. Back- und Vorbereitungsrezepte werden nicht gewürfelt. Saison und geschützte Mahlzeiten bleiben berücksichtigt.</p><label class="formfield">Rezept-Auswahl<select name="recipe_pool">${this.rollPoolOptions()}</select><small>Ein Stern von einer Person genügt. Nur Favoriten: keine unbewerteten Mahlzeiten automatisch wählen. Geschützte Einträge, ausdrücklich geplante Wiederholungen und verknüpfte Beilagen bleiben möglich.</small></label><label class="formfield">Planungsprofil<select name="profile"><option value="balanced">Ausgewogen</option><option value="work">Arbeitswoche</option><option value="quick">Schnelle Küche</option><option value="holiday">Urlaub / Zeit zum Kochen</option><option value="pantry">Vorräte aufbrauchen</option></select></label><div class="checks"><label><input type="checkbox" name="apply_recurring" checked> Wiederholungen zuerst einplanen</label><label><input type="checkbox" name="use_leftovers"> Geplante freie Reste vom Vortag verwenden</label><label><input type="checkbox" name="auto_batch"> Beim neuen Kochen gleich Portionen für den Folgetag einplanen</label><label><input type="checkbox" name="use_prepared"> Vorbereitete Portionen & verknüpfte Beilagen verwenden</label><label><input type="checkbox" name="reuse_fresh" ${this.data.settings?.planning?.reuse_fresh?'checked':''}> Frische Zutaten für mehrere Gerichte bevorzugen</label></div><p class="sub">Vorkochen und Vorratsnutzung nur auf Wunsch. Lagerfähigkeit und Transport selbst prüfen. Ernährungsrichtwerte, persönliche Bewertungen und Zeitbudgets beeinflussen die Auswahl nur als Präferenzen.</p><label class="formfield">Modus<select name="mode"><option value="fill">Nur freie Felder füllen</option><option value="all">Einfache, nicht fixierte Mahlzeiten neu würfeln</option></select></label><label class="formfield">Gewünschter Abstand zwischen Wiederholungen<select name="gap">${[0,7,14,21,28,42,60].map(n=>`<option value="${n}" ${n===14?'selected':''}>${n} Tage</option>`).join('')}</select></label><p class="sub">Bei kleinem Rezeptbestand wird nur der Wiederholungsabstand gelockert, nicht die Mahlzeitenart, Saison oder Favoritenauswahl. Wenn passende Rezepte fehlen, bleiben Felder frei; beim Neuwürfeln können unpassende, nicht geschützte Felder geleert werden.</p><div class="dialogfooter"><button class="primary" type="submit">${icon('mdi:dice-multiple-outline')} Würfeln</button></div></form>`;
       }else if(e.type==='url-import'){
@@ -800,6 +832,7 @@
     ingredients(r,p){return r.ingredients.map(i=>`<div class="detailrow"><span>${esc(i.name)}</span><strong>${i.amount==null?'nach Bedarf':nfmt(i.amount*p/r.servings)} ${esc(i.unit)}</strong></div>`).join('')||'<p class="emptytext">Noch keine Zutaten hinterlegt.</p>';}
     input(e){const t=e.target;if(['leftover-use','leftover-cover'].includes(t.id)&&this._editor?.type==='leftover-plan'){const ed=this._editor,c=ed.result?.choices[ed.selected],cover=this.shadowRoot.querySelector('#leftover-cover'),out=this.shadowRoot.querySelector('#leftover-remainder');if(c&&cover&&out){if(t.id==='leftover-use'&&c.comparable)cover.value=Number(Math.min(c.required,Math.max(0,Number(t.value)||0)*c.ratio).toFixed(6));out.textContent='Noch zuzubereiten / einzukaufen: '+nfmt(Math.max(0,c.required-(Number(cover.value)||0)))+' '+c.recipe_unit;}return;}if(t.dataset.personIndex!=null&&t.dataset.field==='name'&&this._editor?.type==='settings'){this._editor.people[Number(t.dataset.personIndex)].name=t.value;}if(t.id==='meal-recipe-search'||t.id==='note-recipe-search'){const attr=t.id==='meal-recipe-search'?'mealSearch':'noteSearch';this.shadowRoot.querySelectorAll(t.id==='meal-recipe-search'?'[data-meal-search]':'[data-note-search]').forEach(x=>{x.hidden=!x.dataset[attr].includes(t.value.toLowerCase())&&!x.querySelector('input[type=checkbox]').checked;});}if(t.id==='recipe-search'){this.search=t.value;this.shadowRoot.querySelectorAll('[data-name]').forEach(x=>{x.hidden=!x.dataset.name.includes(this.search.toLowerCase());});}if(t.id==='detail-portions'){const n=Number(t.value);if(Number.isInteger(n)&&n>=1&&n<=100){this._editor.portions=n;this.shadowRoot.querySelector('#portion-label').textContent=n;this.shadowRoot.querySelector('#ingredient-detail').innerHTML=this.ingredients(this._editor.recipe,n);}}}
     change(e){const t=e.target;
+      if(this._editor?.type==='clear-week'&&['include_locked','include_events'].includes(t.name)){const ed=this._editor;ed[t.name==='include_locked'?'includeLocked':'includeEvents']=t.checked;ed.preview=null;this.render();return;}
       if(this._editor?.type==='leftover-plan'&&['target_day','target_slot','recipe_pool'].includes(t.name)){
         const k={target_day:'targetDay',target_slot:'targetSlot',recipe_pool:'pool'}[t.name];this._editor[k]=t.value;
         if(this._editor.result){this._editor.result=null;this.render();}return;
@@ -882,6 +915,7 @@
       else if(a==='detail')this.detail(this.recipe(rid));
       else if(a==='edit-recipe')this.show({type:'recipe',recipe:this.recipe(rid)});
       else if(a==='new-recipe')this.show({type:'recipe',recipe:{categories:['dinner'],servings:2,ingredients:[]}});
+      else if(a==='clear-week')this.show({type:'clear-week',week:this.week,includeLocked:false,includeEvents:false,preview:null});
       else if(a==='generate')this.show({type:'generate'});
       else if(a==='close')this.close();
       else if(a==='pick'){this.pick=this.pick===rid?null:rid;this.render();}
@@ -979,6 +1013,8 @@
       if(t==='rating'){this.mutate('recipe_rating',{id:ed.recipe.id,person:f.get('person'),rating:Number(f.get('rating'))});return;}
       if(t==='manual-add'){this.mutate('shopping_manual',{id:ed.item?.manual_id||null,name:f.get('name'),quantity:numberOrNull(f.get('quantity')),unit:f.get('unit')||''});return;}
       if(t==='leftover-register'){this.registerLeftover(ed,f);return;}
+      if(t==='clear-week-preview'){this.previewClearWeek(ed,f);return;}
+      if(t==='clear-week-confirm'){this.confirmClearWeek(ed,f);return;}
       if(t==='leftover-search'){this.searchLeftover(ed,f);return;}
       if(t==='leftover-apply'){this.applyLeftover(ed,f);return;}
       if(t==='batch'){this.mutate('prepared_batch',{operation:'save',id:ed.item.id||null,recipe_id:Number(f.get('recipe_id')),quantity:Number(f.get('quantity')),location:f.get('location'),ready_on:f.get('ready_on'),best_before:f.get('best_before')||null,origin_day:ed.item.origin_day||null,planned:f.has('planned'),note:f.get('note')||''});return;}

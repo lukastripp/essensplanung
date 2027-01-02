@@ -39,7 +39,7 @@ console.log(JSON.stringify(map));
 # exercises the actual UI without using those assets or publishing screenshots.
 if os.environ.get("EP_PREVIEW_SMOKE") == "1":
     icon_paths = "{}"
-    output = root.parent / "preview-smoke-v1.2.3"
+    output = root.parent / "preview-smoke-v1.2.4"
     output.mkdir(exist_ok=True)
 else:
     icon_paths = subprocess.check_output(
@@ -347,6 +347,35 @@ with tempfile.TemporaryDirectory() as temp, sync_playwright() as p:
     assert reserved["days"][1]["meals"]["dinner"]["prepared_covered"]==2
     assert next(b for b in reserved["prepared_batches"] if b["id"]==pizza_stock)["available"]==0
     assert not any(i["name"]=="Mozzarella" for i in reserved["shopping"])
+    # 1.2.4: destructive week reset has a real preview, optional scope and
+    # confirmation, and releases reservations without changing stock quantity.
+    store.request("meal","2027-01-04",{"day":"2027-01-06","slot":"dinner","recipe_id":soup["id"],"locked":True})
+    store.request("meal","2027-01-04",{"day":"2027-01-07","slot":"dinner","kind":"event","title":"Bei Freunden"})
+    store.request("day_note","2027-01-04",{"day":"2027-01-04","note":"Brot vorbereiten"})
+    page.evaluate("document.querySelector('essensplanung-panel').load()")
+    page.locator('.mealbox[data-day="2027-01-07"][data-slot="dinner"]').get_by_text("Bei Freunden",exact=True).wait_for()
+    page.get_by_role("button",name="Woche leeren",exact=True).click()
+    page.get_by_role("button",name="Vorschau prüfen",exact=True).click()
+    page.locator('form[data-form="clear-week-confirm"]').wait_for()
+    assert "2 zu löschende Einträge · 2 bleiben erhalten" in page.locator("dialog").inner_text()
+    page.locator("dialog").screenshot(path=str(output/"woche-leeren.png"),animations="disabled")
+    # Cancel: the original plan must remain intact.
+    page.get_by_role("button",name="Abbrechen",exact=True).click()
+    assert "Vorrat: 2 P." in drop.inner_text()
+    page.get_by_role("button",name="Woche leeren",exact=True).click()
+    page.locator('input[name="include_locked"]').check()
+    page.locator('input[name="include_events"]').check()
+    page.get_by_role("button",name="Vorschau prüfen",exact=True).click()
+    page.locator('form[data-form="clear-week-confirm"]').wait_for()
+    assert "4 zu löschende Einträge · 0 bleiben erhalten" in page.locator("dialog").inner_text()
+    page.locator('input[name="confirmed"]').check()
+    page.get_by_role("button",name="Woche jetzt leeren",exact=True).click()
+    page.locator("dialog").wait_for(state="hidden")
+    cleared=store.request("get","2027-01-04",{})
+    assert all(not store.meal_filled(m) for d in cleared["days"] for m in d["meals"].values())
+    assert cleared["days"][0]["note"]=="Brot vorbereiten"
+    assert next(b for b in cleared["prepared_batches"] if b["id"]==pizza_stock)["available"]==2
+    assert next(l for l in cleared["food_leftovers"] if l["name"]=="Reis")["available"]==250
     assert not errors, errors
     browser.close()
     print("Expanded real dashboard previews and interactive smoke checks with synthetic data succeeded.")

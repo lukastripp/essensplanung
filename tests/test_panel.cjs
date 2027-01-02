@@ -404,7 +404,7 @@ const hass={callWS:async q=>{
 })().catch(err=>{console.error(err);process.exitCode=1;});
 
 // Cumulative 1.2 UI contracts (browser clicks exercised in generate_preview.py).
-for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.3'])assert.ok(source.includes(needle),needle);
+for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudget, Bewertungen und Entscheidungslogik','name="prepared_id"','name="auto_batch"','name="reuse_fresh"','Version 1.2.4'])assert.ok(source.includes(needle),needle);
 
 // 1.2.3: Independent and persistent recipe-bank filter, exact stock selection,
 // no automatic write on a tap/drop, and only free actual stock for the week.
@@ -460,4 +460,38 @@ for(const needle of ['Ernährungsübersicht','Vorbereitete Portionen','Zeitbudge
   panel.openStockPlan('portion','pizza',dateOffset(3),'dinner');
   assert.equal(panel._editor,null);assert.match(panel.message,/Lagerzeitraum/);
   panel.change({target:{id:'bank-favorites',value:'all',dataset:{}}});
+}
+
+// 1.2.4: UI requires preview, forwards the week and exact token, supports
+// optional inclusion, and never writes when confirmation is absent.
+{
+  const panel=new Panel();
+  panel.week='2027-01-04';
+  panel.data={...structuredClone(fakeData),days:[]};
+  const calls=[];
+  panel.api=async (action,data,week=panel.week)=>{
+    calls.push({action,data,week});
+    if(data.operation==='preview')return {week,remove:[{day:week,slot:'dinner',name:'Pizza'}],retained:[],token:'test-token'};
+    return {...panel.data,notice:'1 Mahlzeit geleert.'};
+  };
+  (async()=>{
+    await panel.click({target:{closest:()=>({dataset:{act:'clear-week'}})}});
+    assert.equal(panel._editor.type,'clear-week');
+    assert.match(panel.shadowRoot.innerHTML,/Vorschau prüfen/);
+    assert.equal(calls.length,0);
+    const form=values=>({has:key=>Boolean(values[key])});
+    const editor=panel._editor;
+    await panel.previewClearWeek(editor,form({include_locked:true}));
+    assert.equal(calls[0].data.operation,'preview');
+    assert.equal(calls[0].week,'2027-01-04');
+    assert.match(panel.shadowRoot.innerHTML,/1 zu löschende Einträge/);
+    panel.confirmClearWeek(editor,form({}));
+    assert.equal(calls.length,1);
+    panel.change({target:{name:'include_events',checked:true,dataset:{}}});
+    assert.equal(editor.preview,null);
+    await panel.previewClearWeek(editor,form({include_locked:true,include_events:true}));
+    panel.confirmClearWeek(editor,form({confirmed:true}));
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1).data)),{operation:'execute',token:'test-token',confirmed:true,include_locked:true,include_events:true});
+  })().catch(err=>{console.error(err);process.exitCode=1;});
 }

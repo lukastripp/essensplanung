@@ -2,6 +2,7 @@
 import importlib.util
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import date
 from pathlib import Path
 
@@ -136,6 +137,37 @@ class ActualLeftovers(unittest.TestCase):
         x=self.call(week=self.monday)
         self.assertTrue(x["days"][0]["meals"]["dinner"]["food_leftover"]["review"])
         self.assertEqual(x["shopping"][0]["amount"],500)
+
+    def test_stale_choice_when_recipe_changes(self):
+        r=self.recipe("Reis",qty=400)
+        lid=self.register()
+        c=self.target(lid)["choices"][0]
+        self.call("recipe",{**r,"ingredients":[{"name":"gekochter Reis","amount":500,"unit":"g"}]})
+        with self.assertRaisesRegex(ValueError,"seit der Suche geändert"):
+            self.target(lid,op="plan",recipe_id=r["id"],ingredient_index=0,quantity=250,covered_amount=250,confirmed=True,confirm_cover=True,expected_choice=c)
+        self.assertEqual(self.call()["food_leftovers"][0]["available"],250)
+
+    def test_stale_choice_when_free_portions_change(self):
+        r=self.recipe("Pizza",ingredient="Mehl")
+        self.meal(self.sunday,"dinner",r)
+        lid=self.register("portion",quantity=2,recipe_id=r["id"])
+        c=self.target(lid,"portion")["choices"][0]
+        self.meal(self.monday,"lunch",r,portions=1,prepared_id=lid,prepared_portions=1)
+        with self.assertRaisesRegex(ValueError,"seit der Suche geändert"):
+            self.target(lid,"portion","plan",recipe_id=r["id"],confirmed=True,expected_choice=c)
+        self.assertIsNone(self.call(week=self.monday)["days"][0]["meals"]["dinner"]["prepared_id"])
+
+    def test_leftover_search_does_not_load_recipe_photos(self):
+        r=self.recipe("Reis",qty=400)
+        with self.store.connect(True) as db:
+            db.execute("UPDATE recipe SET photo=? WHERE id=?",("data:image/png;base64,very-large-fixture",r["id"]))
+        lid=self.register()
+        with patch.object(self.store,"recipe_dict",wraps=self.store.recipe_dict) as reader:
+            c=self.target(lid)["choices"][0]
+            self.assertEqual(c["recipe_id"],r["id"])
+            self.assertTrue(reader.call_args_list)
+            self.assertTrue(all("photo" not in call.args[0].keys() for call in reader.call_args_list))
+        self.assertEqual(self.call("photo",{"id":r["id"]})["photo"],"data:image/png;base64,very-large-fixture")
 
     def test_migration_schema7_retains_meals_and_old_batches(self):
         r=self.recipe("Suppe",ingredient="Kartoffeln")

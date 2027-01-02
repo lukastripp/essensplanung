@@ -167,7 +167,7 @@ async def send_mobile(hass, service, message, title):
 @websocket_api.websocket_command({
     vol.Required("type"): "essensplanung/request",
     vol.Required("action"): vol.In(
-        ["get", "photo", "attendance", "attendance_import", "day_note", "meal", "move", "recipe", "archive", "generate", "settings", "diagnostics", "export_recipes", "import_recipes", "import_begin", "import_chunk", "import_commit", "import_cancel", "shopping_item", "shopping_product", "delete_recipe", "notify_services", "notify_test", "shopping_manual", "pantry", "pantry_consume", "prepared_batch", "leftover", "recipe_rating", "duplicate_recipe", "template", "recurring", "kitchen_timer", "recipe_url"]
+        ["get", "photo", "attendance", "attendance_import", "day_note", "meal", "move", "clear_week", "recipe", "archive", "generate", "settings", "diagnostics", "export_recipes", "import_recipes", "import_begin", "import_chunk", "import_commit", "import_cancel", "shopping_item", "shopping_product", "delete_recipe", "notify_services", "notify_test", "shopping_manual", "pantry", "pantry_consume", "prepared_batch", "leftover", "recipe_rating", "duplicate_recipe", "template", "recurring", "kitchen_timer", "recipe_url"]
     ),
     vol.Required("week"): cv.string,
     vol.Optional("data", default={}): dict,
